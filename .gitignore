@@ -1,0 +1,16 @@
+# Build output
+/build/
+/out/
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+
+# Nsight profiles and exported reports
+*.ncu-rep
+*.nsys-rep
+*.qdrep
+
+# Generated simulation output
+/results/generated/
