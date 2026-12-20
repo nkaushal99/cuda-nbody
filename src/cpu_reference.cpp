@@ -1,24 +1,14 @@
-#include <cmath>
-#include <cstdlib>
-#include <iomanip>
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <vector>
+#include "nbody/cpu_reference.hpp"
 
+#include <cmath>
+
+namespace nbody {
 namespace {
 
 constexpr float kTimeStep = 0.01F;
 constexpr float kSoftening = 1.0e-4F;
 
-struct Particle {
-    float x;
-    float y;
-    float z;
-    float vx;
-    float vy;
-    float vz;
-};
+}  // namespace
 
 std::vector<Particle> make_particles(const std::size_t count) {
     std::vector<Particle> particles(count);
@@ -38,6 +28,10 @@ void advance_cpu(std::vector<Particle>& particles) {
         float az = 0.0F;
 
         for (std::size_t j = 0; j < particles.size(); ++j) {
+            if (i == j) {
+                continue;
+            }
+
             const float dx = particles[j].x - particles[i].x;
             const float dy = particles[j].y - particles[i].y;
             const float dz = particles[j].z - particles[i].z;
@@ -62,37 +56,24 @@ void advance_cpu(std::vector<Particle>& particles) {
     }
 }
 
-std::size_t parse_positive_size(const char* argument, const char* label) {
-    try {
-        const auto parsed = std::stoull(argument);
-        if (parsed == 0) {
-            throw std::invalid_argument("zero");
+bool has_finite_state(const std::vector<Particle>& particles) {
+    for (const Particle& particle : particles) {
+        if (!std::isfinite(particle.x) || !std::isfinite(particle.y) || !std::isfinite(particle.z) ||
+            !std::isfinite(particle.vx) || !std::isfinite(particle.vy) || !std::isfinite(particle.vz)) {
+            return false;
         }
-        return static_cast<std::size_t>(parsed);
-    } catch (const std::exception&) {
-        throw std::invalid_argument(std::string(label) + " must be a positive integer");
     }
+    return true;
 }
 
-}  // namespace
-
-int main(int argc, char* argv[]) {
-    try {
-        const std::size_t particle_count = argc > 1 ? parse_positive_size(argv[1], "particle count") : 1024;
-        const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 10;
-
-        auto particles = make_particles(particle_count);
-        for (std::size_t step = 0; step < step_count; ++step) {
-            advance_cpu(particles);
-        }
-
-        const Particle& first = particles.front();
-        std::cout << std::fixed << std::setprecision(6)
-                  << "Completed " << step_count << " CPU step(s) for " << particle_count << " particles.\n"
-                  << "First particle position: (" << first.x << ", " << first.y << ", " << first.z << ")\n";
-        return EXIT_SUCCESS;
-    } catch (const std::exception& error) {
-        std::cerr << "Error: " << error.what() << "\nUsage: nbody [particle_count] [step_count]\n";
-        return EXIT_FAILURE;
+double state_checksum(const std::vector<Particle>& particles) {
+    double checksum = 0.0;
+    for (const Particle& particle : particles) {
+        checksum += static_cast<double>(particle.x) + static_cast<double>(particle.y) +
+                    static_cast<double>(particle.z) + static_cast<double>(particle.vx) +
+                    static_cast<double>(particle.vy) + static_cast<double>(particle.vz);
     }
+    return checksum;
 }
+
+}  // namespace nbody

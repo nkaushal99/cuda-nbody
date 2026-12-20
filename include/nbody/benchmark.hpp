@@ -1,0 +1,15 @@
+#pragma once
+
+namespace nbody {
+
+struct RunResult {
+    double elapsed_milliseconds;
+    double checksum;
+};
+
+RunResult run_cpu(std::size_t particle_count, std::size_t step_count);
+void print_result(std::ostream& output, std::size_t particle_count, std::size_t step_count,
+                  const RunResult& result);
+void run_benchmark(std::ostream& output, std::size_t step_count, std::size_t repetitions);
+
+}  // namespace nbody

@@ -14,7 +14,7 @@ An N-body timestep computes the gravitational force on every particle from every
 
 ## Current status
 
-**Milestone 1 — CPU reference:** in progress. The starter program initialises a deterministic particle system and advances it with a simple CPU all-pairs force calculation.
+**Milestone 1 — CPU reference:** complete. The program initialises a deterministic particle system, advances it with a CPU all-pairs force calculation, rejects invalid input, verifies the final state is finite, and prints a reproducibility checksum with timing data.
 
 ## Prerequisites
 
@@ -35,6 +35,15 @@ On single-configuration generators, the executable is normally at `build/nbody` 
 
 Arguments are the particle count and number of simulation steps. This first version deliberately runs on the CPU; a CUDA implementation will be added only after the reference and its tests are established.
 
+For the CPU scaling baseline, run the project’s target particle counts. One step is the default because CPU all-pairs work grows quadratically; increase it only when the timings are too short to measure reliably.
+
+```powershell
+.\build\Release\nbody.exe --benchmark 1 3
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Each run reports elapsed time, time per step, effective pair-interactions per second, and a checksum. `validation=PASS` means all final positions and velocities are finite; the checksum makes it easy to detect unexpected numerical changes between later GPU validation runs.
+
 ## Methodology
 
 - Keep a CPU reference for every GPU kernel.
@@ -46,8 +55,8 @@ Arguments are the particle count and number of simulation steps. This first vers
 ## Planned layout
 
 ```text
-src/       simulation and CUDA kernels
-include/   shared data structures
+src/       CLI, CPU reference, benchmarks, and future CUDA kernels
+include/   shared particle and simulation interfaces
 tests/     correctness tests
 results/   versioned benchmark summaries (not profiler captures)
 docs/      optimisation notes and figures
