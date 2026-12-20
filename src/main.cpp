@@ -1,10 +1,14 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include "nbody/benchmark.hpp"
+#include "nbody/cpu_reference.hpp"
+#include "nbody/gpu_naive.hpp"
+#include "nbody/validation.hpp"
 
 namespace {
 
@@ -18,6 +22,33 @@ std::size_t parse_positive_size(const char* argument, const char* label) {
     } catch (const std::exception&) {
         throw std::invalid_argument(std::string(label) + " must be a positive integer");
     }
+}
+
+float parse_positive_float(const char* argument, const char* label) {
+    try {
+        const float parsed = std::stof(argument);
+        if (parsed <= 0.0F) {
+            throw std::invalid_argument("non-positive");
+        }
+        return parsed;
+    } catch (const std::exception&) {
+        throw std::invalid_argument(std::string(label) + " must be a positive number");
+    }
+}
+
+unsigned int parse_block_size(const char* argument) {
+    const std::size_t parsed = parse_positive_size(argument, "block size");
+    if (parsed > std::numeric_limits<unsigned int>::max()) {
+        throw std::invalid_argument("block size is too large");
+    }
+    return static_cast<unsigned int>(parsed);
+}
+
+void print_gpu_result(const nbody::GpuRunResult& result, const std::size_t particle_count,
+                      const std::size_t step_count, const unsigned int block_size) {
+    std::cout << "Naive GPU | particles=" << particle_count << " | steps=" << step_count
+              << " | block_size=" << block_size << " | kernel_ms=" << result.kernel_milliseconds
+              << " | checksum=" << nbody::state_checksum(result.particles) << '\n';
 }
 
 }  // namespace
@@ -34,6 +65,36 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
 
+        if (argc > 1 && std::string(argv[1]) == "--gpu") {
+            const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 1024;
+            const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 10;
+            const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
+            if (argc > 5) {
+                throw std::invalid_argument("too many GPU arguments");
+            }
+            print_gpu_result(nbody::run_naive_gpu(nbody::make_particles(particle_count), step_count, block_size),
+                             particle_count, step_count, block_size);
+            return EXIT_SUCCESS;
+        }
+
+        if (argc > 1 && std::string(argv[1]) == "--validate") {
+            const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 256;
+            const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 5;
+            const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
+            const float tolerance = argc > 5 ? parse_positive_float(argv[5], "tolerance") : 1.0e-3F;
+            if (argc > 6) {
+                throw std::invalid_argument("too many validation arguments");
+            }
+            const nbody::ValidationResult result =
+                nbody::validate_naive_gpu(particle_count, step_count, block_size, tolerance);
+            std::cout << "GPU validation | particles=" << particle_count << " | steps=" << step_count
+                      << " | max_position_error=" << result.max_position_error
+                      << " | max_velocity_error=" << result.max_velocity_error
+                      << " | tolerance=" << tolerance << " | result="
+                      << (result.passed ? "PASS" : "FAIL") << '\n';
+            return result.passed ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+
         const std::size_t particle_count = argc > 1 ? parse_positive_size(argv[1], "particle count") : 1024;
         const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 10;
         if (argc > 3) {
@@ -46,7 +107,9 @@ int main(int argc, char* argv[]) {
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what()
                   << "\nUsage: nbody [particle_count] [step_count]\n"
-                  << "       nbody --benchmark [step_count] [repetitions]\n";
+                  << "       nbody --benchmark [step_count] [repetitions]\n"
+                  << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n";
         return EXIT_FAILURE;
     }
 }

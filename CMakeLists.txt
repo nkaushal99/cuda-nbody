@@ -11,6 +11,8 @@ add_executable(nbody
     src/main.cpp
     src/cpu_reference.cpp
     src/benchmark.cpp
+    src/gpu_naive.cu
+    src/validation.cpp
 )
 
 target_include_directories(nbody PRIVATE include)

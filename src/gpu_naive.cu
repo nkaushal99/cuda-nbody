@@ -1,0 +1,154 @@
+#include "nbody/gpu_naive.hpp"
+
+#include <cuda_runtime.h>
+
+#include <sstream>
+#include <stdexcept>
+#include <utility>
+
+#include "nbody/physics.hpp"
+
+namespace nbody {
+namespace {
+
+void check_cuda(const cudaError_t status, const char* context) {
+    if (status != cudaSuccess) {
+        std::ostringstream message;
+        message << context << ": " << cudaGetErrorString(status);
+        throw std::runtime_error(message.str());
+    }
+}
+
+class DeviceParticleBuffer {
+public:
+    explicit DeviceParticleBuffer(const std::size_t count) {
+        check_cuda(cudaMalloc(&data_, count * sizeof(Particle)), "allocating GPU particle buffer");
+    }
+
+    ~DeviceParticleBuffer() {
+        cudaFree(data_);
+    }
+
+    DeviceParticleBuffer(const DeviceParticleBuffer&) = delete;
+    DeviceParticleBuffer& operator=(const DeviceParticleBuffer&) = delete;
+
+    Particle* get() const {
+        return data_;
+    }
+
+private:
+    Particle* data_ = nullptr;
+};
+
+class CudaEvent {
+public:
+    CudaEvent() {
+        check_cuda(cudaEventCreate(&event_), "creating CUDA event");
+    }
+
+    ~CudaEvent() {
+        cudaEventDestroy(event_);
+    }
+
+    CudaEvent(const CudaEvent&) = delete;
+    CudaEvent& operator=(const CudaEvent&) = delete;
+
+    cudaEvent_t get() const {
+        return event_;
+    }
+
+private:
+    cudaEvent_t event_ = nullptr;
+};
+
+__global__ void advance_naive_kernel(const Particle* current, Particle* next, const std::size_t count) {
+    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) {
+        return;
+    }
+
+    const Particle particle = current[i];
+    float ax = 0.0F;
+    float ay = 0.0F;
+    float az = 0.0F;
+
+    for (std::size_t j = 0; j < count; ++j) {
+        if (i == j) {
+            continue;
+        }
+
+        const float dx = current[j].x - particle.x;
+        const float dy = current[j].y - particle.y;
+        const float dz = current[j].z - particle.z;
+        const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
+        const float inverse_distance = 1.0F / sqrtf(distance_squared);
+        const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
+
+        ax += dx * inverse_distance_cubed;
+        ay += dy * inverse_distance_cubed;
+        az += dz * inverse_distance_cubed;
+    }
+
+    Particle updated = particle;
+    updated.vx += physics::kTimeStep * ax;
+    updated.vy += physics::kTimeStep * ay;
+    updated.vz += physics::kTimeStep * az;
+    updated.x += physics::kTimeStep * updated.vx;
+    updated.y += physics::kTimeStep * updated.vy;
+    updated.z += physics::kTimeStep * updated.vz;
+    next[i] = updated;
+}
+
+}  // namespace
+
+GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
+                           const unsigned int block_size) {
+    if (initial_particles.empty()) {
+        throw std::invalid_argument("GPU simulation requires at least one particle");
+    }
+    if (step_count == 0) {
+        throw std::invalid_argument("GPU simulation requires at least one step");
+    }
+    if (block_size == 0) {
+        throw std::invalid_argument("block size must be positive");
+    }
+
+    int device = 0;
+    check_cuda(cudaGetDevice(&device), "selecting CUDA device");
+    cudaDeviceProp properties{};
+    check_cuda(cudaGetDeviceProperties(&properties, device), "querying CUDA device properties");
+    if (block_size > static_cast<unsigned int>(properties.maxThreadsPerBlock)) {
+        throw std::invalid_argument("block size exceeds this GPU's maximum threads per block");
+    }
+
+    const std::size_t count = initial_particles.size();
+    const unsigned int grid_size = static_cast<unsigned int>((count + block_size - 1) / block_size);
+    DeviceParticleBuffer current(count);
+    DeviceParticleBuffer next(count);
+    check_cuda(cudaMemcpy(current.get(), initial_particles.data(), count * sizeof(Particle),
+                          cudaMemcpyHostToDevice),
+               "copying initial particles to GPU");
+
+    Particle* current_particles = current.get();
+    Particle* next_particles = next.get();
+    CudaEvent start;
+    CudaEvent stop;
+    check_cuda(cudaEventRecord(start.get()), "recording GPU start event");
+    for (std::size_t step = 0; step < step_count; ++step) {
+        advance_naive_kernel<<<grid_size, block_size>>>(current_particles, next_particles, count);
+        check_cuda(cudaGetLastError(), "launching naive N-body kernel");
+        std::swap(current_particles, next_particles);
+    }
+    check_cuda(cudaEventRecord(stop.get()), "recording GPU stop event");
+    check_cuda(cudaEventSynchronize(stop.get()), "waiting for GPU simulation");
+
+    float kernel_milliseconds = 0.0F;
+    check_cuda(cudaEventElapsedTime(&kernel_milliseconds, start.get(), stop.get()), "reading GPU elapsed time");
+
+    std::vector<Particle> particles(count);
+    check_cuda(cudaMemcpy(particles.data(), current_particles, count * sizeof(Particle), cudaMemcpyDeviceToHost),
+               "copying final particles from GPU");
+    return GpuRunResult{std::move(particles), kernel_milliseconds};
+}
+
+}  // namespace nbody

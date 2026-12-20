@@ -2,13 +2,9 @@
 
 #include <cmath>
 
+#include "nbody/physics.hpp"
+
 namespace nbody {
-namespace {
-
-constexpr float kTimeStep = 0.01F;
-constexpr float kSoftening = 1.0e-4F;
-
-}  // namespace
 
 std::vector<Particle> make_particles(const std::size_t count) {
     std::vector<Particle> particles(count);
@@ -35,7 +31,7 @@ void advance_cpu(std::vector<Particle>& particles) {
             const float dx = particles[j].x - particles[i].x;
             const float dy = particles[j].y - particles[i].y;
             const float dz = particles[j].z - particles[i].z;
-            const float distance_squared = dx * dx + dy * dy + dz * dz + kSoftening;
+            const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
             const float inverse_distance = 1.0F / std::sqrt(distance_squared);
             const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
 
@@ -44,15 +40,15 @@ void advance_cpu(std::vector<Particle>& particles) {
             az += dz * inverse_distance_cubed;
         }
 
-        particles[i].vx += kTimeStep * ax;
-        particles[i].vy += kTimeStep * ay;
-        particles[i].vz += kTimeStep * az;
+        particles[i].vx += physics::kTimeStep * ax;
+        particles[i].vy += physics::kTimeStep * ay;
+        particles[i].vz += physics::kTimeStep * az;
     }
 
     for (Particle& particle : particles) {
-        particle.x += kTimeStep * particle.vx;
-        particle.y += kTimeStep * particle.vy;
-        particle.z += kTimeStep * particle.vz;
+        particle.x += physics::kTimeStep * particle.vx;
+        particle.y += physics::kTimeStep * particle.vy;
+        particle.z += physics::kTimeStep * particle.vz;
     }
 }
 

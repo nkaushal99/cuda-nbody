@@ -14,7 +14,7 @@ An N-body timestep computes the gravitational force on every particle from every
 
 ## Current status
 
-**Milestone 1 — CPU reference:** complete. The program initialises a deterministic particle system, advances it with a CPU all-pairs force calculation, rejects invalid input, verifies the final state is finite, and prints a reproducibility checksum with timing data.
+**Milestone 2 — Naive CUDA kernel:** complete. One CUDA thread computes one particle's all-pairs acceleration from the current particle array and writes its updated state to a separate output array. The implementation uses double buffering between timesteps, so no thread can observe another thread's partially updated position.
 
 ## Prerequisites
 
@@ -43,6 +43,17 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 Each run reports elapsed time, time per step, effective pair-interactions per second, and a checksum. `validation=PASS` means all final positions and velocities are finite; the checksum makes it easy to detect unexpected numerical changes between later GPU validation runs.
+
+## Naive GPU implementation and validation
+
+The naive GPU kernel maps one particle to one CUDA thread. Each thread reads every particle from global memory, calculates its acceleration, and writes the updated particle to a separate device buffer. This is deliberately the baseline CUDA design that the shared-memory-tiled kernel will improve.
+
+```powershell
+.\build\Release\nbody.exe --gpu 4096 10 256
+.\build\Release\nbody.exe --validate 256 5 256 1e-3
+```
+
+GPU timing measures kernels only; it excludes host-device copies. Validation calculates the same number of CPU and GPU steps from identical initial particles and reports the largest component-wise position and velocity errors. A failed validation command exits non-zero.
 
 ## Methodology
 

@@ -1,0 +1,14 @@
+#pragma once
+
+namespace nbody {
+
+struct ValidationResult {
+    float max_position_error;
+    float max_velocity_error;
+    bool passed;
+};
+
+ValidationResult validate_naive_gpu(std::size_t particle_count, std::size_t step_count,
+                                    unsigned int block_size, float tolerance);
+
+}  // namespace nbody
