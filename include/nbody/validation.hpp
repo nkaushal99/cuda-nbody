@@ -10,5 +10,7 @@ struct ValidationResult {
 
 ValidationResult validate_naive_gpu(std::size_t particle_count, std::size_t step_count,
                                     unsigned int block_size, float tolerance);
+ValidationResult validate_tiled_gpu(std::size_t particle_count, std::size_t step_count,
+                                    unsigned int block_size, float tolerance);
 
 }  // namespace nbody

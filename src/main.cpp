@@ -45,10 +45,46 @@ unsigned int parse_block_size(const char* argument) {
 }
 
 void print_gpu_result(const nbody::GpuRunResult& result, const std::size_t particle_count,
-                      const std::size_t step_count, const unsigned int block_size) {
-    std::cout << "Naive GPU | particles=" << particle_count << " | steps=" << step_count
+                      const std::size_t step_count, const unsigned int block_size, const char* label) {
+    std::cout << label << " | particles=" << particle_count << " | steps=" << step_count
               << " | block_size=" << block_size << " | kernel_ms=" << result.kernel_milliseconds
               << " | checksum=" << nbody::state_checksum(result.particles) << '\n';
+}
+
+int run_gpu_command(const int argc, char* argv[], const bool tiled) {
+    const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 1024;
+    const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 10;
+    const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
+    if (argc > 5) {
+        throw std::invalid_argument("too many GPU arguments");
+    }
+    const auto initial_particles = nbody::make_particles(particle_count);
+    const nbody::GpuRunResult result = tiled
+                                           ? nbody::run_tiled_gpu(initial_particles, step_count, block_size)
+                                           : nbody::run_naive_gpu(initial_particles, step_count, block_size);
+    print_gpu_result(result, particle_count, step_count, block_size, tiled ? "Tiled GPU" : "Naive GPU");
+    return EXIT_SUCCESS;
+}
+
+int run_validation_command(const int argc, char* argv[], const bool tiled) {
+    const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 256;
+    const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 5;
+    const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
+    const float tolerance = argc > 5 ? parse_positive_float(argv[5], "tolerance") : 1.0e-3F;
+    if (argc > 6) {
+        throw std::invalid_argument("too many validation arguments");
+    }
+    const nbody::ValidationResult result = tiled
+                                               ? nbody::validate_tiled_gpu(particle_count, step_count, block_size,
+                                                                           tolerance)
+                                               : nbody::validate_naive_gpu(particle_count, step_count, block_size,
+                                                                           tolerance);
+    std::cout << (tiled ? "Tiled GPU validation" : "GPU validation")
+              << " | particles=" << particle_count << " | steps=" << step_count
+              << " | max_position_error=" << result.max_position_error
+              << " | max_velocity_error=" << result.max_velocity_error
+              << " | tolerance=" << tolerance << " | result=" << (result.passed ? "PASS" : "FAIL") << '\n';
+    return result.passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 }  // namespace
@@ -66,33 +102,19 @@ int main(int argc, char* argv[]) {
         }
 
         if (argc > 1 && std::string(argv[1]) == "--gpu") {
-            const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 1024;
-            const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 10;
-            const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
-            if (argc > 5) {
-                throw std::invalid_argument("too many GPU arguments");
-            }
-            print_gpu_result(nbody::run_naive_gpu(nbody::make_particles(particle_count), step_count, block_size),
-                             particle_count, step_count, block_size);
-            return EXIT_SUCCESS;
+            return run_gpu_command(argc, argv, false);
+        }
+
+        if (argc > 1 && std::string(argv[1]) == "--tiled") {
+            return run_gpu_command(argc, argv, true);
         }
 
         if (argc > 1 && std::string(argv[1]) == "--validate") {
-            const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 256;
-            const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 5;
-            const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
-            const float tolerance = argc > 5 ? parse_positive_float(argv[5], "tolerance") : 1.0e-3F;
-            if (argc > 6) {
-                throw std::invalid_argument("too many validation arguments");
-            }
-            const nbody::ValidationResult result =
-                nbody::validate_naive_gpu(particle_count, step_count, block_size, tolerance);
-            std::cout << "GPU validation | particles=" << particle_count << " | steps=" << step_count
-                      << " | max_position_error=" << result.max_position_error
-                      << " | max_velocity_error=" << result.max_velocity_error
-                      << " | tolerance=" << tolerance << " | result="
-                      << (result.passed ? "PASS" : "FAIL") << '\n';
-            return result.passed ? EXIT_SUCCESS : EXIT_FAILURE;
+            return run_validation_command(argc, argv, false);
+        }
+
+        if (argc > 1 && std::string(argv[1]) == "--validate-tiled") {
+            return run_validation_command(argc, argv, true);
         }
 
         const std::size_t particle_count = argc > 1 ? parse_positive_size(argv[1], "particle count") : 1024;
@@ -109,7 +131,9 @@ int main(int argc, char* argv[]) {
                   << "\nUsage: nbody [particle_count] [step_count]\n"
                   << "       nbody --benchmark [step_count] [repetitions]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
-                  << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n";
+                  << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"
+                  << "       nbody --validate-tiled [particle_count] [step_count] [block_size] [tolerance]\n";
         return EXIT_FAILURE;
     }
 }

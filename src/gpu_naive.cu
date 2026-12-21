@@ -99,10 +99,70 @@ __global__ void advance_naive_kernel(const Particle* current, Particle* next, co
     next[i] = updated;
 }
 
-}  // namespace
+__global__ void advance_tiled_kernel(const Particle* current, Particle* next, const std::size_t count) {
+    extern __shared__ Particle tile[];
 
-GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
-                           const unsigned int block_size) {
+    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const bool active = i < count;
+    Particle particle{};
+    if (active) {
+        particle = current[i];
+    }
+
+    float ax = 0.0F;
+    float ay = 0.0F;
+    float az = 0.0F;
+    for (std::size_t tile_start = 0; tile_start < count; tile_start += blockDim.x) {
+        const std::size_t source_index = tile_start + threadIdx.x;
+        if (source_index < count) {
+            tile[threadIdx.x] = current[source_index];
+        }
+        __syncthreads();
+
+        const std::size_t remaining = count - tile_start;
+        const std::size_t tile_count = remaining < static_cast<std::size_t>(blockDim.x)
+                                           ? remaining
+                                           : static_cast<std::size_t>(blockDim.x);
+        if (active) {
+            for (std::size_t tile_index = 0; tile_index < tile_count; ++tile_index) {
+                if (i == tile_start + tile_index) {
+                    continue;
+                }
+
+                const Particle source = tile[tile_index];
+                const float dx = source.x - particle.x;
+                const float dy = source.y - particle.y;
+                const float dz = source.z - particle.z;
+                const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
+                const float inverse_distance = 1.0F / sqrtf(distance_squared);
+                const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
+
+                ax += dx * inverse_distance_cubed;
+                ay += dy * inverse_distance_cubed;
+                az += dz * inverse_distance_cubed;
+            }
+        }
+        __syncthreads();
+    }
+
+    if (!active) {
+        return;
+    }
+
+    Particle updated = particle;
+    updated.vx += physics::kTimeStep * ax;
+    updated.vy += physics::kTimeStep * ay;
+    updated.vz += physics::kTimeStep * az;
+    updated.x += physics::kTimeStep * updated.vx;
+    updated.y += physics::kTimeStep * updated.vy;
+    updated.z += physics::kTimeStep * updated.vz;
+    next[i] = updated;
+}
+
+enum class KernelKind { naive, tiled };
+
+GpuRunResult run_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
+                     const unsigned int block_size, const KernelKind kernel_kind) {
     if (initial_particles.empty()) {
         throw std::invalid_argument("GPU simulation requires at least one particle");
     }
@@ -120,6 +180,10 @@ GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const
     if (block_size > static_cast<unsigned int>(properties.maxThreadsPerBlock)) {
         throw std::invalid_argument("block size exceeds this GPU's maximum threads per block");
     }
+    const std::size_t shared_bytes = static_cast<std::size_t>(block_size) * sizeof(Particle);
+    if (kernel_kind == KernelKind::tiled && shared_bytes > properties.sharedMemPerBlock) {
+        throw std::invalid_argument("tile does not fit in this GPU's shared memory per block");
+    }
 
     const std::size_t count = initial_particles.size();
     const unsigned int grid_size = static_cast<unsigned int>((count + block_size - 1) / block_size);
@@ -135,8 +199,12 @@ GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const
     CudaEvent stop;
     check_cuda(cudaEventRecord(start.get()), "recording GPU start event");
     for (std::size_t step = 0; step < step_count; ++step) {
-        advance_naive_kernel<<<grid_size, block_size>>>(current_particles, next_particles, count);
-        check_cuda(cudaGetLastError(), "launching naive N-body kernel");
+        if (kernel_kind == KernelKind::naive) {
+            advance_naive_kernel<<<grid_size, block_size>>>(current_particles, next_particles, count);
+        } else {
+            advance_tiled_kernel<<<grid_size, block_size, shared_bytes>>>(current_particles, next_particles, count);
+        }
+        check_cuda(cudaGetLastError(), "launching N-body kernel");
         std::swap(current_particles, next_particles);
     }
     check_cuda(cudaEventRecord(stop.get()), "recording GPU stop event");
@@ -149,6 +217,18 @@ GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const
     check_cuda(cudaMemcpy(particles.data(), current_particles, count * sizeof(Particle), cudaMemcpyDeviceToHost),
                "copying final particles from GPU");
     return GpuRunResult{std::move(particles), kernel_milliseconds};
+}
+
+}  // namespace
+
+GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
+                           const unsigned int block_size) {
+    return run_gpu(initial_particles, step_count, block_size, KernelKind::naive);
+}
+
+GpuRunResult run_tiled_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
+                           const unsigned int block_size) {
+    return run_gpu(initial_particles, step_count, block_size, KernelKind::tiled);
 }
 
 }  // namespace nbody

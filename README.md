@@ -14,7 +14,7 @@ An N-body timestep computes the gravitational force on every particle from every
 
 ## Current status
 
-**Milestone 2 — Naive CUDA kernel:** complete. One CUDA thread computes one particle's all-pairs acceleration from the current particle array and writes its updated state to a separate output array. The implementation uses double buffering between timesteps, so no thread can observe another thread's partially updated position.
+**Milestone 3 — Shared-memory tiled CUDA kernel:** complete. The project now has both the naive global-memory kernel and a tiled alternative that cooperatively stages source particles in shared memory. Both use separate input/output buffers between timesteps and are validated against the CPU reference.
 
 ## Prerequisites
 
@@ -54,6 +54,15 @@ The naive GPU kernel maps one particle to one CUDA thread. Each thread reads eve
 ```
 
 GPU timing measures kernels only; it excludes host-device copies. Validation calculates the same number of CPU and GPU steps from identical initial particles and reports the largest component-wise position and velocity errors. A failed validation command exits non-zero.
+
+## Shared-memory tiled GPU implementation
+
+The tiled kernel cooperatively loads one block of source particles into shared memory, synchronizes the block, and reuses that tile for every thread's force calculation before loading the next tile. It retains the separate input/output buffers used by the naive kernel.
+
+```powershell
+.\build\Release\nbody.exe --tiled 4096 10 256
+.\build\Release\nbody.exe --validate-tiled 256 5 256 1e-3
+```
 
 ## Methodology
 
