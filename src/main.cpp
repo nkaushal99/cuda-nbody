@@ -101,6 +101,28 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
 
+        if (argc > 1 && std::string(argv[1]) == "--compare") {
+            const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 1;
+            const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 5;
+            const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
+            if (argc > 5) {
+                throw std::invalid_argument("too many comparison benchmark arguments");
+            }
+            nbody::run_comparison_benchmark(std::cout, step_count, repetitions, block_size);
+            return EXIT_SUCCESS;
+        }
+
+        if (argc > 1 && std::string(argv[1]) == "--compare-gpu") {
+            const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 3;
+            const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 21;
+            const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
+            if (argc > 5) {
+                throw std::invalid_argument("too many GPU comparison benchmark arguments");
+            }
+            nbody::run_gpu_comparison_benchmark(std::cout, step_count, repetitions, block_size);
+            return EXIT_SUCCESS;
+        }
+
         if (argc > 1 && std::string(argv[1]) == "--gpu") {
             return run_gpu_command(argc, argv, false);
         }
@@ -130,6 +152,8 @@ int main(int argc, char* argv[]) {
         std::cerr << "Error: " << error.what()
                   << "\nUsage: nbody [particle_count] [step_count]\n"
                   << "       nbody --benchmark [step_count] [repetitions]\n"
+                  << "       nbody --compare [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --compare-gpu [step_count] [repetitions] [block_size]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
                   << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"

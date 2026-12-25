@@ -14,5 +14,9 @@ RunResult run_cpu(std::size_t particle_count, std::size_t step_count);
 void print_result(std::ostream& output, std::size_t particle_count, std::size_t step_count,
                   const RunResult& result);
 void run_benchmark(std::ostream& output, std::size_t step_count, std::size_t repetitions);
+void run_comparison_benchmark(std::ostream& output, std::size_t step_count,
+                              std::size_t repetitions, unsigned int block_size);
+void run_gpu_comparison_benchmark(std::ostream& output, std::size_t step_count,
+                                  std::size_t repetitions, unsigned int block_size);
 
 }  // namespace nbody

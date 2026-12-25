@@ -1,5 +1,6 @@
 # Build output
 /build/
+/build-*/
 /out/
 
 # IDEs
@@ -9,6 +10,8 @@
 
 # Nsight profiles and exported reports
 *.ncu-rep
+*.ncu-repz
+/nsight-compute-profiling/
 *.nsys-rep
 *.qdrep
 

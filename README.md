@@ -14,7 +14,9 @@ An N-body timestep computes the gravitational force on every particle from every
 
 ## Current status
 
-**Milestone 3 — Shared-memory tiled CUDA kernel:** complete. The project now has both the naive global-memory kernel and a tiled alternative that cooperatively stages source particles in shared memory. Both use separate input/output buffers between timesteps and are validated against the CPU reference.
+**Milestone 4 — Benchmark baseline:** complete. The comparison runner measures CPU, naive GPU, and shared-memory tiled GPU medians at 1K, 4K, 16K, and 32K particles. The first recorded local results are in [results/benchmark-2026-12-21.md](results/benchmark-2026-12-21.md).
+
+**Milestone 5 — Nsight Compute profiling:** complete. Full profiles at 16K and 32K show strong cache reuse in the naive kernel and additional instruction overhead in the tiled kernel. See [the profiling comparison](results/nsight-compute-2026-12-25.md) for metrics, commands and the next data-layout experiment.
 
 ## Prerequisites
 
@@ -54,6 +56,24 @@ The naive GPU kernel maps one particle to one CUDA thread. Each thread reads eve
 ```
 
 GPU timing measures kernels only; it excludes host-device copies. Validation calculates the same number of CPU and GPU steps from identical initial particles and reports the largest component-wise position and velocity errors. A failed validation command exits non-zero.
+
+## Comparison benchmark
+
+Run CPU, naive GPU, and tiled GPU for 1K, 4K, 16K, and 32K particles with identical step counts. Each implementation is warmed once; reported values are medians of the timed repetitions. GPU values use CUDA-event kernel time only, while CPU values time the complete CPU timestep loop.
+
+```powershell
+.\build\Release\nbody.exe --compare 1 5 256
+```
+
+The output is CSV-shaped so it can be redirected to a dated file under `results/`. Record the GPU model, driver, CUDA version, clocks, and temperature alongside any committed measurement.
+
+For a higher-repetition GPU-only check at 16K and 32K, without rerunning the CPU baseline:
+
+```powershell
+.\build\Release\nbody.exe --compare-gpu 3 21 256
+```
+
+This output includes minimum, median, and maximum kernel times, so clock or scheduling instability is visible.
 
 ## Shared-memory tiled GPU implementation
 

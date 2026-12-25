@@ -18,7 +18,8 @@ add_executable(nbody
 target_include_directories(nbody PRIVATE include)
 
 target_compile_options(nbody PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic>
+    $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4>
+    $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
 )
 
 include(CTest)
