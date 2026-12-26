@@ -61,6 +61,23 @@ private:
     cudaEvent_t event_ = nullptr;
 };
 
+enum class InverseDistance { precise, rsqrt, refined };
+
+template<InverseDistance Method>
+__device__ float inverse_distance_for(float distance_squared) {
+    if constexpr (Method == InverseDistance::precise) {
+        return 1.0F / sqrtf(distance_squared);
+    } else {
+        const float inverse = rsqrtf(distance_squared);
+        if constexpr (Method == InverseDistance::refined) {
+            const float residual = fmaf(-distance_squared, inverse * inverse, 1.0F);
+            return fmaf(0.5F * inverse, residual, inverse);
+        }
+        return inverse;
+    }
+}
+
+template<InverseDistance Method>
 __global__ void advance_naive_kernel(const Particle* current, Particle* next, const std::size_t count) {
     const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= count) {
@@ -81,7 +98,7 @@ __global__ void advance_naive_kernel(const Particle* current, Particle* next, co
         const float dy = current[j].y - particle.y;
         const float dz = current[j].z - particle.z;
         const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
-        const float inverse_distance = 1.0F / sqrtf(distance_squared);
+        const float inverse_distance = inverse_distance_for<Method>(distance_squared);
         const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
 
         ax += dx * inverse_distance_cubed;
@@ -99,6 +116,7 @@ __global__ void advance_naive_kernel(const Particle* current, Particle* next, co
     next[i] = updated;
 }
 
+template<InverseDistance Method>
 __global__ void advance_tiled_kernel(const Particle* current, Particle* next, const std::size_t count) {
     extern __shared__ Particle tile[];
 
@@ -134,7 +152,7 @@ __global__ void advance_tiled_kernel(const Particle* current, Particle* next, co
                 const float dy = source.y - particle.y;
                 const float dz = source.z - particle.z;
                 const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
-                const float inverse_distance = 1.0F / sqrtf(distance_squared);
+                const float inverse_distance = inverse_distance_for<Method>(distance_squared);
                 const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
 
                 ax += dx * inverse_distance_cubed;
@@ -159,7 +177,7 @@ __global__ void advance_tiled_kernel(const Particle* current, Particle* next, co
     next[i] = updated;
 }
 
-enum class KernelKind { naive, tiled };
+enum class KernelKind { naive, tiled, naive_rsqrt, tiled_rsqrt, naive_refined, tiled_refined };
 
 GpuRunResult run_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
                      const unsigned int block_size, const KernelKind kernel_kind) {
@@ -181,7 +199,9 @@ GpuRunResult run_gpu(const std::vector<Particle>& initial_particles, const std::
         throw std::invalid_argument("block size exceeds this GPU's maximum threads per block");
     }
     const std::size_t shared_bytes = static_cast<std::size_t>(block_size) * sizeof(Particle);
-    if (kernel_kind == KernelKind::tiled && shared_bytes > properties.sharedMemPerBlock) {
+    if ((kernel_kind == KernelKind::tiled || kernel_kind == KernelKind::tiled_rsqrt ||
+         kernel_kind == KernelKind::tiled_refined) &&
+        shared_bytes > properties.sharedMemPerBlock) {
         throw std::invalid_argument("tile does not fit in this GPU's shared memory per block");
     }
 
@@ -200,9 +220,17 @@ GpuRunResult run_gpu(const std::vector<Particle>& initial_particles, const std::
     check_cuda(cudaEventRecord(start.get()), "recording GPU start event");
     for (std::size_t step = 0; step < step_count; ++step) {
         if (kernel_kind == KernelKind::naive) {
-            advance_naive_kernel<<<grid_size, block_size>>>(current_particles, next_particles, count);
+            advance_naive_kernel<InverseDistance::precise><<<grid_size, block_size>>>(current_particles, next_particles, count);
+        } else if (kernel_kind == KernelKind::naive_rsqrt) {
+            advance_naive_kernel<InverseDistance::rsqrt><<<grid_size, block_size>>>(current_particles, next_particles, count);
+        } else if (kernel_kind == KernelKind::tiled_rsqrt) {
+            advance_tiled_kernel<InverseDistance::rsqrt><<<grid_size, block_size, shared_bytes>>>(current_particles, next_particles, count);
+        } else if (kernel_kind == KernelKind::naive_refined) {
+            advance_naive_kernel<InverseDistance::refined><<<grid_size, block_size>>>(current_particles, next_particles, count);
+        } else if (kernel_kind == KernelKind::tiled_refined) {
+            advance_tiled_kernel<InverseDistance::refined><<<grid_size, block_size, shared_bytes>>>(current_particles, next_particles, count);
         } else {
-            advance_tiled_kernel<<<grid_size, block_size, shared_bytes>>>(current_particles, next_particles, count);
+            advance_tiled_kernel<InverseDistance::precise><<<grid_size, block_size, shared_bytes>>>(current_particles, next_particles, count);
         }
         check_cuda(cudaGetLastError(), "launching N-body kernel");
         std::swap(current_particles, next_particles);
@@ -229,6 +257,26 @@ GpuRunResult run_naive_gpu(const std::vector<Particle>& initial_particles, const
 GpuRunResult run_tiled_gpu(const std::vector<Particle>& initial_particles, const std::size_t step_count,
                            const unsigned int block_size) {
     return run_gpu(initial_particles, step_count, block_size, KernelKind::tiled);
+}
+
+GpuRunResult run_naive_rsqrt_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                unsigned int block_size) {
+    return run_gpu(initial_particles, steps, block_size, KernelKind::naive_rsqrt);
+}
+
+GpuRunResult run_tiled_rsqrt_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                unsigned int block_size) {
+    return run_gpu(initial_particles, steps, block_size, KernelKind::tiled_rsqrt);
+}
+
+GpuRunResult run_naive_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                  unsigned int block_size) {
+    return run_gpu(initial_particles, steps, block_size, KernelKind::naive_refined);
+}
+
+GpuRunResult run_tiled_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                  unsigned int block_size) {
+    return run_gpu(initial_particles, steps, block_size, KernelKind::tiled_refined);
 }
 
 }  // namespace nbody

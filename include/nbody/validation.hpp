@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include "nbody/gpu_naive.hpp"
 
 namespace nbody {
 
@@ -9,6 +10,8 @@ struct ValidationResult {
     float max_velocity_error;
     bool passed;
 };
+ValidationResult validate_gpu(std::size_t particle_count, std::size_t step_count,
+                              unsigned int block_size, float tolerance, GpuRunner runner);
 
 ValidationResult validate_naive_gpu(std::size_t particle_count, std::size_t step_count,
                                     unsigned int block_size, float tolerance);

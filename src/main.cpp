@@ -51,7 +51,7 @@ void print_gpu_result(const nbody::GpuRunResult& result, const std::size_t parti
               << " | checksum=" << nbody::state_checksum(result.particles) << '\n';
 }
 
-int run_gpu_command(const int argc, char* argv[], const bool tiled) {
+int run_gpu_command(const int argc, char* argv[], nbody::GpuRunner runner, const char* label) {
     const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 1024;
     const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 10;
     const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
@@ -59,14 +59,12 @@ int run_gpu_command(const int argc, char* argv[], const bool tiled) {
         throw std::invalid_argument("too many GPU arguments");
     }
     const auto initial_particles = nbody::make_particles(particle_count);
-    const nbody::GpuRunResult result = tiled
-                                           ? nbody::run_tiled_gpu(initial_particles, step_count, block_size)
-                                           : nbody::run_naive_gpu(initial_particles, step_count, block_size);
-    print_gpu_result(result, particle_count, step_count, block_size, tiled ? "Tiled GPU" : "Naive GPU");
+    const nbody::GpuRunResult result = runner(initial_particles, step_count, block_size);
+    print_gpu_result(result, particle_count, step_count, block_size, label);
     return EXIT_SUCCESS;
 }
 
-int run_validation_command(const int argc, char* argv[], const bool tiled) {
+int run_validation_command(const int argc, char* argv[], nbody::GpuRunner runner, const char* label) {
     const std::size_t particle_count = argc > 2 ? parse_positive_size(argv[2], "particle count") : 256;
     const std::size_t step_count = argc > 3 ? parse_positive_size(argv[3], "step count") : 5;
     const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
@@ -74,12 +72,9 @@ int run_validation_command(const int argc, char* argv[], const bool tiled) {
     if (argc > 6) {
         throw std::invalid_argument("too many validation arguments");
     }
-    const nbody::ValidationResult result = tiled
-                                               ? nbody::validate_tiled_gpu(particle_count, step_count, block_size,
-                                                                           tolerance)
-                                               : nbody::validate_naive_gpu(particle_count, step_count, block_size,
-                                                                           tolerance);
-    std::cout << (tiled ? "Tiled GPU validation" : "GPU validation")
+    const nbody::ValidationResult result =
+        nbody::validate_gpu(particle_count, step_count, block_size, tolerance, runner);
+    std::cout << label
               << " | particles=" << particle_count << " | steps=" << step_count
               << " | max_position_error=" << result.max_position_error
               << " | max_velocity_error=" << result.max_velocity_error
@@ -112,31 +107,60 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
 
-        if (argc > 1 && std::string(argv[1]) == "--compare-gpu") {
+        if (argc > 1 && (std::string(argv[1]) == "--compare-gpu" ||
+                         std::string(argv[1]) == "--compare-rsqrt")) {
             const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 3;
             const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 21;
             const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
             if (argc > 5) {
                 throw std::invalid_argument("too many GPU comparison benchmark arguments");
             }
-            nbody::run_gpu_comparison_benchmark(std::cout, step_count, repetitions, block_size);
+            if (std::string(argv[1]) == "--compare-rsqrt") {
+                nbody::run_rsqrt_benchmark(std::cout, step_count, repetitions, block_size);
+            } else {
+                nbody::run_gpu_comparison_benchmark(std::cout, step_count, repetitions, block_size);
+            }
             return EXIT_SUCCESS;
         }
 
         if (argc > 1 && std::string(argv[1]) == "--gpu") {
-            return run_gpu_command(argc, argv, false);
+            return run_gpu_command(argc, argv, nbody::run_naive_gpu, "Naive GPU");
         }
 
         if (argc > 1 && std::string(argv[1]) == "--tiled") {
-            return run_gpu_command(argc, argv, true);
+            return run_gpu_command(argc, argv, nbody::run_tiled_gpu, "Tiled GPU");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--gpu-rsqrt") {
+            return run_gpu_command(argc, argv, nbody::run_naive_rsqrt_gpu, "Naive rsqrt GPU");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--tiled-rsqrt") {
+            return run_gpu_command(argc, argv, nbody::run_tiled_rsqrt_gpu, "Tiled rsqrt GPU");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--gpu-rsqrt-refined") {
+            return run_gpu_command(argc, argv, nbody::run_naive_refined_gpu, "Naive refined rsqrt GPU");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--tiled-rsqrt-refined") {
+            return run_gpu_command(argc, argv, nbody::run_tiled_refined_gpu, "Tiled refined rsqrt GPU");
         }
 
         if (argc > 1 && std::string(argv[1]) == "--validate") {
-            return run_validation_command(argc, argv, false);
+            return run_validation_command(argc, argv, nbody::run_naive_gpu, "GPU validation");
         }
 
         if (argc > 1 && std::string(argv[1]) == "--validate-tiled") {
-            return run_validation_command(argc, argv, true);
+            return run_validation_command(argc, argv, nbody::run_tiled_gpu, "Tiled GPU validation");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--validate-rsqrt") {
+            return run_validation_command(argc, argv, nbody::run_naive_rsqrt_gpu, "Naive rsqrt validation");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--validate-tiled-rsqrt") {
+            return run_validation_command(argc, argv, nbody::run_tiled_rsqrt_gpu, "Tiled rsqrt validation");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--validate-rsqrt-refined") {
+            return run_validation_command(argc, argv, nbody::run_naive_refined_gpu, "Naive refined rsqrt validation");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--validate-tiled-rsqrt-refined") {
+            return run_validation_command(argc, argv, nbody::run_tiled_refined_gpu, "Tiled refined rsqrt validation");
         }
 
         const std::size_t particle_count = argc > 1 ? parse_positive_size(argv[1], "particle count") : 1024;
@@ -154,10 +178,15 @@ int main(int argc, char* argv[]) {
                   << "       nbody --benchmark [step_count] [repetitions]\n"
                   << "       nbody --compare [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-gpu [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --compare-rsqrt [step_count] [repetitions] [block_size]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
                   << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"
-                  << "       nbody --validate-tiled [particle_count] [step_count] [block_size] [tolerance]\n";
+                  << "       nbody --validate-tiled [particle_count] [step_count] [block_size] [tolerance]\n"
+                  << "       nbody --gpu-rsqrt|--tiled-rsqrt [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --gpu-rsqrt-refined|--tiled-rsqrt-refined [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --validate-rsqrt-refined|--validate-tiled-rsqrt-refined [particle_count] [step_count] [block_size] [tolerance]\n"
+                  << "       nbody --validate-rsqrt|--validate-tiled-rsqrt [particle_count] [step_count] [block_size] [tolerance]\n";
         return EXIT_FAILURE;
     }
 }

@@ -18,5 +18,7 @@ void run_comparison_benchmark(std::ostream& output, std::size_t step_count,
                               std::size_t repetitions, unsigned int block_size);
 void run_gpu_comparison_benchmark(std::ostream& output, std::size_t step_count,
                                   std::size_t repetitions, unsigned int block_size);
+void run_rsqrt_benchmark(std::ostream& output, std::size_t step_count,
+                         std::size_t repetitions, unsigned int block_size);
 
 }  // namespace nbody

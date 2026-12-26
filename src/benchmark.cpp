@@ -1,6 +1,7 @@
 #include "nbody/benchmark.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <iomanip>
 #include <stdexcept>
@@ -28,8 +29,6 @@ double median_cpu_milliseconds(const std::size_t particle_count, const std::size
     }
     return median(std::move(samples));
 }
-
-using GpuRunner = GpuRunResult (*)(const std::vector<Particle>&, std::size_t, unsigned int);
 
 struct TimingStats {
     double minimum_milliseconds;
@@ -145,6 +144,48 @@ void run_gpu_comparison_benchmark(std::ostream& output, const std::size_t step_c
                << tiled.minimum_milliseconds << ',' << tiled.median_milliseconds << ','
                << tiled.maximum_milliseconds << ','
                << naive.median_milliseconds / tiled.median_milliseconds << '\n';
+    }
+}
+
+void run_rsqrt_benchmark(std::ostream& output, std::size_t steps,
+                         std::size_t repetitions, unsigned int block_size) {
+    constexpr std::array<GpuRunner, 6> runners{
+        run_naive_gpu, run_tiled_gpu, run_naive_rsqrt_gpu, run_tiled_rsqrt_gpu,
+        run_naive_refined_gpu, run_tiled_refined_gpu};
+    constexpr std::array<const char*, 6> names{
+        "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined"};
+    constexpr std::size_t counts[]{1024, 4096, 16384, 32768};
+    if (repetitions == 0) throw std::invalid_argument("repetitions must be positive");
+    output << "particles,steps,block,kernel,min_ms,median_ms,max_ms,speedup_vs_naive,speedup_vs_tiled\n";
+    output << std::fixed << std::setprecision(3);
+    for (auto count : counts) {
+        const auto initial = make_particles(count);
+        std::array<std::vector<double>, runners.size()> samples;
+        for (auto runner : runners) runner(initial, steps, block_size);
+        for (std::size_t repetition = 0; repetition < repetitions; ++repetition) {
+            // Rotate the variant order to reduce clock/temperature bias.
+            for (std::size_t offset = 0; offset < runners.size(); ++offset) {
+                const auto i = (repetition + offset) % runners.size();
+                const auto result = runners[i](initial, steps, block_size);
+                if (!has_finite_state(result.particles)) {
+                    throw std::runtime_error("non-finite GPU benchmark result");
+                }
+                samples[i].push_back(result.kernel_milliseconds);
+            }
+        }
+        std::array<double, runners.size()> medians{};
+        for (std::size_t i = 0; i < runners.size(); ++i) {
+            std::sort(samples[i].begin(), samples[i].end());
+            const auto middle = repetitions / 2;
+            medians[i] = repetitions % 2 == 0
+                ? (samples[i][middle - 1] + samples[i][middle]) / 2.0
+                : samples[i][middle];
+        }
+        for (std::size_t i = 0; i < runners.size(); ++i) {
+            output << count << ',' << steps << ',' << block_size << ',' << names[i] << ','
+                   << samples[i].front() << ',' << medians[i] << ',' << samples[i].back() << ','
+                   << medians[0] / medians[i] << ',' << medians[1] / medians[i] << '\n';
+        }
     }
 }
 

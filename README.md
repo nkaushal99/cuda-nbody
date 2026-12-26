@@ -18,6 +18,18 @@ An N-body timestep computes the gravitational force on every particle from every
 
 **Milestone 5 — Nsight Compute profiling:** complete. Full profiles at 16K and 32K show strong cache reuse in the naive kernel and additional instruction overhead in the tiled kernel. See [the profiling comparison](results/nsight-compute-2026-12-25.md) for metrics, commands and the next data-layout experiment.
 
+**Reciprocal-square-root experiment:** implemented and validated with a Newton refinement. The [rsqrt benchmark](results/rsqrt-benchmark-2026-12-25.md) compares original, raw and refined naive and tiled variants. Raw rsqrt fails the default five-step tolerance, while refined rsqrt passes the tested cases.
+
+The [refined-kernel Nsight Compute profiles](results/rsqrt-nsight-compute-2026-12-26.md) show 25–31% lower profiled duration and a more balanced compute/memory workload in the refined naive kernel.
+
+```powershell
+.\build\cmake-release\nbody.exe --gpu-rsqrt-refined 16384 3 256
+.\build\cmake-release\nbody.exe --tiled-rsqrt-refined 16384 3 256
+.\build\cmake-release\nbody.exe --validate-rsqrt-refined
+.\build\cmake-release\nbody.exe --validate-tiled-rsqrt-refined
+.\build\cmake-release\nbody.exe --compare-rsqrt 3 21 256
+```
+
 ## Prerequisites
 
 - NVIDIA GPU and driver
