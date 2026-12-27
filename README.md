@@ -146,6 +146,12 @@ The `--visualize` command advances the refined naive float4 simulation and expor
 frame captures the initial state, intermediate frames use the chosen step
 interval, and the final frame always captures the requested final step.
 
+![Animated 1024-particle N-body simulation](results/nbody-simulation-60fps.gif)
+
+The animation includes all 1001 frames of the default simulation. Its GIF timing
+approximates 60 FPS with a 16.68-second encoded loop. Actual playback timing
+depends on the browser.
+
 ```powershell
 .\build\cmake-release\nbody.exe --visualize 1024 4000 4 512 results/generated/nbody-animation 2 0.0001
 ```
