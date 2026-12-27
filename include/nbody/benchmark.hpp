@@ -26,5 +26,7 @@ void run_block_size_benchmark(std::ostream& output, std::size_t step_count,
                               std::size_t repetitions);
 void run_unroll_benchmark(std::ostream& output, std::size_t step_count,
                           std::size_t repetitions, unsigned int block_size);
+void run_ilp_benchmark(std::ostream& output, std::size_t step_count,
+                       std::size_t repetitions, unsigned int block_size);
 
 }  // namespace nbody

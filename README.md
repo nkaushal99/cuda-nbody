@@ -34,6 +34,15 @@ The [block-size profiles](results/block-size-nsight-compute-2026-12-27.md) show 
 
 The [32K unrolling profiles](results/unroll-nsight-compute-2026-12-27.md) confirm equivalent factor-four code, reduced branch count at factor eight, and unchanged runtime register allocation for those two factors.
 
+**Independent-accumulator ILP experiment:** two, four and eight accumulator variants have been implemented and benchmarked. The [ILP report](results/ilp-benchmark-2026-12-27.md) records the FP32-reference failures, independent FP64-reference diagnostics, and the repeatable 16K ILP8 timing improvement. Strict large-count three-step accuracy remains unresolved for all FP32 variants tested against the FP64 reference.
+
+The [ILP profiles](results/ilp-nsight-compute-2026-12-27.md) show that ILP4 and ILP8 increase register use and reduce theoretical occupancy at 32K with 512 threads per block.
+
+```powershell
+.\build\cmake-release\nbody.exe --validate-ilp-precision 32768 1 512 0.001
+.\build\cmake-release\nbody.exe --compare-ilp 3 28 512
+```
+
 ```powershell
 .\build\cmake-release\nbody.exe --compare-unroll 3 22 512
 ```

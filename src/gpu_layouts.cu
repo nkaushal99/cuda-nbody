@@ -163,7 +163,92 @@ __global__ void advance_float4_unrolled_kernel(const float4* current, float4* ne
     Float4Layout::store(next, i, stride, particle);
 }
 
-template<class Layout, int Unroll = 0>
+__device__ __forceinline__ void accumulate_float4_interaction(const float4* current, std::size_t j,
+                                                               const Particle& particle, float3& sum) {
+    const float4 source = current[j];
+    const float dx = source.x - particle.x;
+    const float dy = source.y - particle.y;
+    const float dz = source.z - particle.z;
+    const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
+    const float inverse_distance = inverse_distance_for<InverseDistance::refined>(distance_squared);
+    const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
+    sum.x += dx * inverse_distance_cubed;
+    sum.y += dy * inverse_distance_cubed;
+    sum.z += dz * inverse_distance_cubed;
+}
+
+template<int AccumulatorCount>
+__device__ __forceinline__ void accumulate_float4_groups(const float4* current, std::size_t begin,
+                                                         std::size_t end, const Particle& particle,
+                                                         float3 (&sums)[AccumulatorCount]) {
+    #pragma unroll 1
+    for (std::size_t start = begin; start < end; start += AccumulatorCount) {
+        #pragma unroll
+        for (int lane = 0; lane < AccumulatorCount; ++lane) {
+            accumulate_float4_interaction(current, start + lane, particle, sums[lane]);
+        }
+    }
+}
+
+template<int AccumulatorCount>
+__global__ void advance_float4_ilp_kernel(const float4* current, float4* next,
+                                         std::size_t count, std::size_t stride) {
+    static_assert(AccumulatorCount == 2 || AccumulatorCount == 4 || AccumulatorCount == 8);
+    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) {
+        return;
+    }
+
+    Particle particle = Float4Layout::load(current, i, stride);
+    float3 sums[AccumulatorCount]{};
+    const std::size_t full_count = count - count % AccumulatorCount;
+
+    // Split around the group containing i. Only that group needs the self check.
+    // The other groups have a branch-free, fully unrolled interaction body.
+    const std::size_t self_group = i - i % AccumulatorCount;
+    accumulate_float4_groups(current, 0, self_group, particle, sums);
+    if (self_group < full_count) {
+        #pragma unroll
+        for (int lane = 0; lane < AccumulatorCount; ++lane) {
+            const std::size_t j = self_group + lane;
+            if (i != j) {
+                accumulate_float4_interaction(current, j, particle, sums[lane]);
+            }
+        }
+        accumulate_float4_groups(current, self_group + AccumulatorCount, full_count, particle, sums);
+    }
+
+    #pragma unroll
+    for (int lane = 0; lane < AccumulatorCount; ++lane) {
+        const std::size_t j = full_count + lane;
+        if (j < count && i != j) {
+            accumulate_float4_interaction(current, j, particle, sums[lane]);
+        }
+    }
+
+    // Pairwise reduction after all interactions, preserving the independent chains
+    // inside the hot loop and reducing the depth of the final summation.
+    #pragma unroll
+    for (int width = AccumulatorCount / 2; width > 0; width /= 2) {
+        #pragma unroll
+        for (int lane = 0; lane < width; ++lane) {
+            sums[lane].x += sums[lane + width].x;
+            sums[lane].y += sums[lane + width].y;
+            sums[lane].z += sums[lane + width].z;
+        }
+    }
+
+    const float3 acceleration = sums[0];
+    particle.vx += physics::kTimeStep * acceleration.x;
+    particle.vy += physics::kTimeStep * acceleration.y;
+    particle.vz += physics::kTimeStep * acceleration.z;
+    particle.x += physics::kTimeStep * particle.vx;
+    particle.y += physics::kTimeStep * particle.vy;
+    particle.z += physics::kTimeStep * particle.vz;
+    Float4Layout::store(next, i, stride, particle);
+}
+
+template<class Layout, int Unroll = 0, bool IndependentAccumulators = false>
 GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
     using T = typename Layout::Storage;
     if (initial.empty() || steps == 0 || block == 0) {
@@ -201,7 +286,10 @@ GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps,
     Event start, stop;
     check(cudaEventRecord(start.value), "start event");
     for (std::size_t step = 0; step < steps; ++step) {
-        if constexpr (Unroll == 0) {
+        if constexpr (IndependentAccumulators) {
+            advance_float4_ilp_kernel<Unroll><<<static_cast<unsigned int>(grid), block>>>(
+                current, next, count, stride);
+        } else if constexpr (Unroll == 0) {
             advance_naive_layout_refined_kernel<Layout><<<static_cast<unsigned int>(grid), block>>>(
                 current, next, count, stride);
         } else {
@@ -243,6 +331,18 @@ GpuRunResult run_float4_unroll4_gpu(const std::vector<Particle>& initial, std::s
 
 GpuRunResult run_float4_unroll8_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
     return run_layout<Float4Layout, 8>(initial, steps, block);
+}
+
+GpuRunResult run_float4_ilp2_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+    return run_layout<Float4Layout, 2, true>(initial, steps, block);
+}
+
+GpuRunResult run_float4_ilp4_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+    return run_layout<Float4Layout, 4, true>(initial, steps, block);
+}
+
+GpuRunResult run_float4_ilp8_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+    return run_layout<Float4Layout, 8, true>(initial, steps, block);
 }
 
 }  // namespace nbody

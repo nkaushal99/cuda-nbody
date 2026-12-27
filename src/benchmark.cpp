@@ -231,6 +231,20 @@ void run_unroll_benchmark(std::ostream& output, std::size_t steps,
     run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, true, true);
 }
 
+void run_ilp_benchmark(std::ostream& output, std::size_t steps,
+                       std::size_t repetitions, unsigned int block_size) {
+    constexpr std::array<GpuRunner, 14> runners{
+        run_naive_gpu, run_tiled_gpu, run_naive_rsqrt_gpu, run_tiled_rsqrt_gpu,
+        run_naive_refined_gpu, run_tiled_refined_gpu, run_float4_refined_gpu, run_soa_refined_gpu,
+        run_float4_unroll2_gpu, run_float4_unroll4_gpu, run_float4_unroll8_gpu,
+        run_float4_ilp2_gpu, run_float4_ilp4_gpu, run_float4_ilp8_gpu};
+    constexpr std::array<const char*, 14> names{
+        "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined",
+        "float4_refined", "soa_refined", "float4_unroll2", "float4_unroll4", "float4_unroll8",
+        "float4_ilp2", "float4_ilp4", "float4_ilp8"};
+    run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, true, true);
+}
+
 void run_block_size_benchmark(std::ostream& output, std::size_t steps,
                               std::size_t repetitions) {
     constexpr std::array<GpuRunner, 3> runners{

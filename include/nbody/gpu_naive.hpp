@@ -33,6 +33,12 @@ GpuRunResult run_float4_unroll4_gpu(const std::vector<Particle>& initial_particl
                                    unsigned int block_size);
 GpuRunResult run_float4_unroll8_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
                                    unsigned int block_size);
+GpuRunResult run_float4_ilp2_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                unsigned int block_size);
+GpuRunResult run_float4_ilp4_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                unsigned int block_size);
+GpuRunResult run_float4_ilp8_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                unsigned int block_size);
 using GpuRunner = GpuRunResult (*)(const std::vector<Particle>&, std::size_t, unsigned int);
 
 }  // namespace nbody

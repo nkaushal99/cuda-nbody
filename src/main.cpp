@@ -126,6 +126,27 @@ int main(int argc, char* argv[]) {
             nbody::run_unroll_benchmark(std::cout, steps, repetitions, block);
             return EXIT_SUCCESS;
         }
+        if (argc > 1 && std::string(argv[1]) == "--compare-ilp") {
+            const std::size_t steps = argc > 2 ? parse_positive_size(argv[2], "step count") : 3;
+            const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 28;
+            const unsigned int block = argc > 4 ? parse_block_size(argv[4]) : 512U;
+            if (argc > 5) {
+                throw std::invalid_argument("too many ILP benchmark arguments");
+            }
+            nbody::run_ilp_benchmark(std::cout, steps, repetitions, block);
+            return EXIT_SUCCESS;
+        }
+        if (argc > 1 && std::string(argv[1]) == "--validate-ilp-precision") {
+            const std::size_t particles = argc > 2 ? parse_positive_size(argv[2], "particle count") : 256;
+            const std::size_t steps = argc > 3 ? parse_positive_size(argv[3], "step count") : 5;
+            const unsigned int block = argc > 4 ? parse_block_size(argv[4]) : 512U;
+            const float tolerance = argc > 5 ? parse_positive_float(argv[5], "tolerance") : 1.0e-3F;
+            if (argc > 6) {
+                throw std::invalid_argument("too many precision validation arguments");
+            }
+            return nbody::validate_ilp_precision(std::cout, particles, steps, block, tolerance)
+                ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
 
         if (argc > 1 && (std::string(argv[1]) == "--compare-gpu" ||
                          std::string(argv[1]) == "--compare-rsqrt" ||
@@ -172,17 +193,20 @@ int main(int argc, char* argv[]) {
             return run_gpu_command(argc, argv, nbody::run_soa_refined_gpu, "Naive SoA refined GPU");
         }
 
-        struct UnrollVariant {
+        struct Float4Variant {
             const char* name;
             nbody::GpuRunner runner;
         };
-        constexpr UnrollVariant unroll_variants[]{
+        constexpr Float4Variant float4_variants[]{
             {"float4-unroll2", nbody::run_float4_unroll2_gpu},
             {"float4-unroll4", nbody::run_float4_unroll4_gpu},
-            {"float4-unroll8", nbody::run_float4_unroll8_gpu}};
+            {"float4-unroll8", nbody::run_float4_unroll8_gpu},
+            {"float4-ilp2", nbody::run_float4_ilp2_gpu},
+            {"float4-ilp4", nbody::run_float4_ilp4_gpu},
+            {"float4-ilp8", nbody::run_float4_ilp8_gpu}};
         if (argc > 1) {
             const std::string command = argv[1];
-            for (const auto& variant : unroll_variants) {
+            for (const auto& variant : float4_variants) {
                 if (command == std::string("--") + variant.name) {
                     return run_gpu_command(argc, argv, variant.runner, variant.name);
                 }
@@ -237,8 +261,12 @@ int main(int argc, char* argv[]) {
                   << "       nbody --compare-layouts [step_count] [repetitions] [block_size]\n"
                   << "       nbody --tune-blocks [step_count] [repetitions]\n"
                   << "       nbody --compare-unroll [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --compare-ilp [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --validate-ilp-precision [particle_count] [step_count] [block_size] [tolerance]\n"
                   << "       nbody --float4-unroll2|--float4-unroll4|--float4-unroll8 [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate-float4-unroll2|--validate-float4-unroll4|--validate-float4-unroll8 [particle_count] [step_count] [block_size] [tolerance]\n"
+                  << "       nbody --float4-ilp2|--float4-ilp4|--float4-ilp8 [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --validate-float4-ilp2|--validate-float4-ilp4|--validate-float4-ilp8 [particle_count] [step_count] [block_size] [tolerance]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
                   << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"
