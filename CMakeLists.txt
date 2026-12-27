@@ -12,6 +12,7 @@ add_executable(nbody
     src/cpu_reference.cpp
     src/benchmark.cpp
     src/gpu_naive.cu
+    src/gpu_layouts.cu
     src/validation.cpp
 )
 

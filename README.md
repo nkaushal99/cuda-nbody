@@ -22,6 +22,16 @@ An N-body timestep computes the gravitational force on every particle from every
 
 The [refined-kernel Nsight Compute profiles](results/rsqrt-nsight-compute-2026-12-26.md) show 25–31% lower profiled duration and a more balanced compute/memory workload in the refined naive kernel.
 
+**Refined naive memory-layout experiment:** both float4 and scalar SoA pass CPU-reference validation. The [layout benchmark](results/refined-layout-benchmark-2026-12-26.md) compares all eight GPU variants, with SoA leading at 1K–16K and float4 leading at 32K among validated implementations.
+
+The [layout profiling comparison](results/refined-layout-nsight-compute-2026-12-27.md) documents the reduction in excessive global sectors, changes in instruction counts and occupancy, and the motivation for block-size tuning.
+
+```powershell
+.\build\cmake-release\nbody.exe --validate-float4-refined
+.\build\cmake-release\nbody.exe --validate-soa-refined
+.\build\cmake-release\nbody.exe --compare-layouts 3 21 256
+```
+
 ```powershell
 .\build\cmake-release\nbody.exe --gpu-rsqrt-refined 16384 3 256
 .\build\cmake-release\nbody.exe --tiled-rsqrt-refined 16384 3 256

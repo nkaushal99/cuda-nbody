@@ -23,6 +23,10 @@ GpuRunResult run_naive_refined_gpu(const std::vector<Particle>& initial_particle
                                   unsigned int block_size);
 GpuRunResult run_tiled_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
                                   unsigned int block_size);
+GpuRunResult run_float4_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                   unsigned int block_size);
+GpuRunResult run_soa_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
+                                unsigned int block_size);
 using GpuRunner = GpuRunResult (*)(const std::vector<Particle>&, std::size_t, unsigned int);
 
 }  // namespace nbody

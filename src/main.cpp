@@ -108,7 +108,8 @@ int main(int argc, char* argv[]) {
         }
 
         if (argc > 1 && (std::string(argv[1]) == "--compare-gpu" ||
-                         std::string(argv[1]) == "--compare-rsqrt")) {
+                         std::string(argv[1]) == "--compare-rsqrt" ||
+                         std::string(argv[1]) == "--compare-layouts")) {
             const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 3;
             const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 21;
             const unsigned int block_size = argc > 4 ? parse_block_size(argv[4]) : 256U;
@@ -117,6 +118,8 @@ int main(int argc, char* argv[]) {
             }
             if (std::string(argv[1]) == "--compare-rsqrt") {
                 nbody::run_rsqrt_benchmark(std::cout, step_count, repetitions, block_size);
+            } else if (std::string(argv[1]) == "--compare-layouts") {
+                nbody::run_refined_layout_benchmark(std::cout, step_count, repetitions, block_size);
             } else {
                 nbody::run_gpu_comparison_benchmark(std::cout, step_count, repetitions, block_size);
             }
@@ -142,6 +145,12 @@ int main(int argc, char* argv[]) {
         if (argc > 1 && std::string(argv[1]) == "--tiled-rsqrt-refined") {
             return run_gpu_command(argc, argv, nbody::run_tiled_refined_gpu, "Tiled refined rsqrt GPU");
         }
+        if (argc > 1 && std::string(argv[1]) == "--float4-refined") {
+            return run_gpu_command(argc, argv, nbody::run_float4_refined_gpu, "Naive float4 refined GPU");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--soa-refined") {
+            return run_gpu_command(argc, argv, nbody::run_soa_refined_gpu, "Naive SoA refined GPU");
+        }
 
         if (argc > 1 && std::string(argv[1]) == "--validate") {
             return run_validation_command(argc, argv, nbody::run_naive_gpu, "GPU validation");
@@ -162,6 +171,12 @@ int main(int argc, char* argv[]) {
         if (argc > 1 && std::string(argv[1]) == "--validate-tiled-rsqrt-refined") {
             return run_validation_command(argc, argv, nbody::run_tiled_refined_gpu, "Tiled refined rsqrt validation");
         }
+        if (argc > 1 && std::string(argv[1]) == "--validate-float4-refined") {
+            return run_validation_command(argc, argv, nbody::run_float4_refined_gpu, "Naive float4 refined validation");
+        }
+        if (argc > 1 && std::string(argv[1]) == "--validate-soa-refined") {
+            return run_validation_command(argc, argv, nbody::run_soa_refined_gpu, "Naive SoA refined validation");
+        }
 
         const std::size_t particle_count = argc > 1 ? parse_positive_size(argv[1], "particle count") : 1024;
         const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 10;
@@ -179,6 +194,7 @@ int main(int argc, char* argv[]) {
                   << "       nbody --compare [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-gpu [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-rsqrt [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --compare-layouts [step_count] [repetitions] [block_size]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
                   << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"
@@ -186,6 +202,8 @@ int main(int argc, char* argv[]) {
                   << "       nbody --gpu-rsqrt|--tiled-rsqrt [particle_count] [step_count] [block_size]\n"
                   << "       nbody --gpu-rsqrt-refined|--tiled-rsqrt-refined [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate-rsqrt-refined|--validate-tiled-rsqrt-refined [particle_count] [step_count] [block_size] [tolerance]\n"
+                  << "       nbody --float4-refined|--soa-refined [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --validate-float4-refined|--validate-soa-refined [particle_count] [step_count] [block_size] [tolerance]\n"
                   << "       nbody --validate-rsqrt|--validate-tiled-rsqrt [particle_count] [step_count] [block_size] [tolerance]\n";
         return EXIT_FAILURE;
     }

@@ -147,20 +147,23 @@ void run_gpu_comparison_benchmark(std::ostream& output, const std::size_t step_c
     }
 }
 
-void run_rsqrt_benchmark(std::ostream& output, std::size_t steps,
-                         std::size_t repetitions, unsigned int block_size) {
-    constexpr std::array<GpuRunner, 6> runners{
-        run_naive_gpu, run_tiled_gpu, run_naive_rsqrt_gpu, run_tiled_rsqrt_gpu,
-        run_naive_refined_gpu, run_tiled_refined_gpu};
-    constexpr std::array<const char*, 6> names{
-        "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined"};
+namespace {
+
+template<std::size_t VariantCount>
+void run_interleaved_benchmark(std::ostream& output, std::size_t steps,
+                               std::size_t repetitions, unsigned int block_size,
+                               const std::array<GpuRunner, VariantCount>& runners,
+                               const std::array<const char*, VariantCount>& names,
+                               bool report_refined_speedup) {
     constexpr std::size_t counts[]{1024, 4096, 16384, 32768};
     if (repetitions == 0) throw std::invalid_argument("repetitions must be positive");
-    output << "particles,steps,block,kernel,min_ms,median_ms,max_ms,speedup_vs_naive,speedup_vs_tiled\n";
+    output << "particles,steps,block,kernel,min_ms,median_ms,max_ms,speedup_vs_naive,speedup_vs_tiled";
+    if (report_refined_speedup) output << ",speedup_vs_naive_refined";
+    output << '\n';
     output << std::fixed << std::setprecision(3);
     for (auto count : counts) {
         const auto initial = make_particles(count);
-        std::array<std::vector<double>, runners.size()> samples;
+        std::array<std::vector<double>, VariantCount> samples;
         for (auto runner : runners) runner(initial, steps, block_size);
         for (std::size_t repetition = 0; repetition < repetitions; ++repetition) {
             // Rotate the variant order to reduce clock/temperature bias.
@@ -173,7 +176,7 @@ void run_rsqrt_benchmark(std::ostream& output, std::size_t steps,
                 samples[i].push_back(result.kernel_milliseconds);
             }
         }
-        std::array<double, runners.size()> medians{};
+        std::array<double, VariantCount> medians{};
         for (std::size_t i = 0; i < runners.size(); ++i) {
             std::sort(samples[i].begin(), samples[i].end());
             const auto middle = repetitions / 2;
@@ -184,9 +187,34 @@ void run_rsqrt_benchmark(std::ostream& output, std::size_t steps,
         for (std::size_t i = 0; i < runners.size(); ++i) {
             output << count << ',' << steps << ',' << block_size << ',' << names[i] << ','
                    << samples[i].front() << ',' << medians[i] << ',' << samples[i].back() << ','
-                   << medians[0] / medians[i] << ',' << medians[1] / medians[i] << '\n';
+                   << medians[0] / medians[i] << ',' << medians[1] / medians[i];
+            if (report_refined_speedup) output << ',' << medians[4] / medians[i];
+            output << '\n';
         }
     }
+}
+
+}  // namespace
+
+void run_rsqrt_benchmark(std::ostream& output, std::size_t steps,
+                         std::size_t repetitions, unsigned int block_size) {
+    constexpr std::array<GpuRunner, 6> runners{
+        run_naive_gpu, run_tiled_gpu, run_naive_rsqrt_gpu, run_tiled_rsqrt_gpu,
+        run_naive_refined_gpu, run_tiled_refined_gpu};
+    constexpr std::array<const char*, 6> names{
+        "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined"};
+    run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, false);
+}
+
+void run_refined_layout_benchmark(std::ostream& output, std::size_t steps,
+                                  std::size_t repetitions, unsigned int block_size) {
+    constexpr std::array<GpuRunner, 8> runners{
+        run_naive_gpu, run_tiled_gpu, run_naive_rsqrt_gpu, run_tiled_rsqrt_gpu,
+        run_naive_refined_gpu, run_tiled_refined_gpu, run_float4_refined_gpu, run_soa_refined_gpu};
+    constexpr std::array<const char*, 8> names{
+        "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined",
+        "float4_refined", "soa_refined"};
+    run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, true);
 }
 
 }  // namespace nbody
