@@ -107,6 +107,16 @@ int main(int argc, char* argv[]) {
             return EXIT_SUCCESS;
         }
 
+        if (argc > 1 && std::string(argv[1]) == "--tune-blocks") {
+            const std::size_t steps = argc > 2 ? parse_positive_size(argv[2], "step count") : 3;
+            const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 24;
+            if (argc > 4) {
+                throw std::invalid_argument("too many block-size benchmark arguments");
+            }
+            nbody::run_block_size_benchmark(std::cout, steps, repetitions);
+            return EXIT_SUCCESS;
+        }
+
         if (argc > 1 && (std::string(argv[1]) == "--compare-gpu" ||
                          std::string(argv[1]) == "--compare-rsqrt" ||
                          std::string(argv[1]) == "--compare-layouts")) {
@@ -195,6 +205,7 @@ int main(int argc, char* argv[]) {
                   << "       nbody --compare-gpu [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-rsqrt [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-layouts [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --tune-blocks [step_count] [repetitions]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
                   << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"

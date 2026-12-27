@@ -26,6 +26,14 @@ The [refined-kernel Nsight Compute profiles](results/rsqrt-nsight-compute-2026-1
 
 The [layout profiling comparison](results/refined-layout-nsight-compute-2026-12-27.md) documents the reduction in excessive global sectors, changes in instruction counts and occupancy, and the motivation for block-size tuning.
 
+**Block-size tuning:** all three refined naive layouts pass validation at 64, 128, 256 and 512 threads per block. The [block-size benchmark](results/block-size-benchmark-2026-12-27.md) records two 24-sample sweeps. The float4 configuration with 512 threads has the lowest median at both 16K and 32K.
+
+The [block-size profiles](results/block-size-nsight-compute-2026-12-27.md) show higher achieved occupancy and scheduler readiness at 512 threads, with unchanged instruction counts and lower elapsed cycles.
+
+```powershell
+.\build\cmake-release\nbody.exe --tune-blocks 3 24
+```
+
 ```powershell
 .\build\cmake-release\nbody.exe --validate-float4-refined
 .\build\cmake-release\nbody.exe --validate-soa-refined

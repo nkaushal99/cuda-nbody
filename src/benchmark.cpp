@@ -217,4 +217,62 @@ void run_refined_layout_benchmark(std::ostream& output, std::size_t steps,
     run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, true);
 }
 
+void run_block_size_benchmark(std::ostream& output, std::size_t steps,
+                              std::size_t repetitions) {
+    constexpr std::array<GpuRunner, 3> runners{
+        run_naive_refined_gpu, run_float4_refined_gpu, run_soa_refined_gpu};
+    constexpr std::array<const char*, 3> names{"naive_refined", "float4_refined", "soa_refined"};
+    constexpr std::array<unsigned int, 4> blocks{64, 128, 256, 512};
+    constexpr std::size_t counts[]{1024, 4096, 16384, 32768};
+    constexpr std::size_t config_count = runners.size() * blocks.size();
+    if (steps == 0 || repetitions == 0) {
+        throw std::invalid_argument("steps and repetitions must be positive");
+    }
+
+    output << "particles,steps,kernel,block,min_ms,median_ms,max_ms,speedup_vs_256\n";
+    output << std::fixed << std::setprecision(3);
+    for (auto count : counts) {
+        const auto initial = make_particles(count);
+        std::array<std::vector<double>, config_count> samples;
+        for (auto runner : runners) {
+            for (auto block : blocks) {
+                runner(initial, steps, block);
+            }
+        }
+        // Rotate over all kernel/block pairs to distribute clock and thermal variation.
+        for (std::size_t repetition = 0; repetition < repetitions; ++repetition) {
+            for (std::size_t offset = 0; offset < config_count; ++offset) {
+                const auto config = (repetition + offset) % config_count;
+                const auto kernel = config / blocks.size();
+                const auto block = blocks[config % blocks.size()];
+                const auto result = runners[kernel](initial, steps, block);
+                if (!has_finite_state(result.particles)) {
+                    throw std::runtime_error("non-finite block-size benchmark result");
+                }
+                samples[config].push_back(result.kernel_milliseconds);
+            }
+        }
+        std::array<TimingStats, config_count> stats{};
+        for (std::size_t config = 0; config < config_count; ++config) {
+            auto& times = samples[config];
+            std::sort(times.begin(), times.end());
+            const auto middle = times.size() / 2;
+            const double median_time = times.size() % 2 == 0
+                ? (times[middle - 1] + times[middle]) / 2.0
+                : times[middle];
+            stats[config] = {times.front(), median_time, times.back()};
+        }
+        for (std::size_t kernel = 0; kernel < runners.size(); ++kernel) {
+            const double baseline = stats[kernel * blocks.size() + 2].median_milliseconds;
+            for (std::size_t block = 0; block < blocks.size(); ++block) {
+                const auto& result = stats[kernel * blocks.size() + block];
+                output << count << ',' << steps << ',' << names[kernel] << ',' << blocks[block]
+                       << ',' << result.minimum_milliseconds << ',' << result.median_milliseconds
+                       << ',' << result.maximum_milliseconds << ','
+                       << baseline / result.median_milliseconds << '\n';
+            }
+        }
+    }
+}
+
 }  // namespace nbody
