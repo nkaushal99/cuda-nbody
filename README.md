@@ -1,213 +1,185 @@
 # CUDA N-Body Simulator
 
-A learning-focused CUDA project that simulates gravitational interactions between particles. The project will build a CPU reference first, then introduce a GPU kernel and shared-memory tiling while measuring and profiling every change.
+A CUDA C++ implementation of an all-pairs gravitational N-body simulation,
+developed through CPU and GPU baselines, numerical validation, benchmarking,
+and iterative optimisation with NVIDIA Nsight Compute.
 
-## Why this project
-
-An N-body timestep computes the gravitational force on every particle from every other particle. It is a compact, recognisable HPC workload with a clear GPU optimisation path:
-
-1. CPU reference implementation.
-2. Naive CUDA kernel: one thread updates one particle.
-3. Correctness comparison against the CPU reference.
-4. Shared-memory tiled CUDA kernel.
-5. Benchmarking and Nsight profiling across particle counts.
-
-## Current status
-
-**Milestone 4 — Benchmark baseline:** complete. The comparison runner measures CPU, naive GPU, and shared-memory tiled GPU medians at 1K, 4K, 16K, and 32K particles. The first recorded local results are in [results/benchmark-2026-12-21.md](results/benchmark-2026-12-21.md).
-
-**Milestone 5 — Nsight Compute profiling:** complete. Full profiles at 16K and 32K show strong cache reuse in the naive kernel and additional instruction overhead in the tiled kernel. See [the profiling comparison](results/nsight-compute-2026-12-25.md) for metrics, commands and the next data-layout experiment.
-
-**Reciprocal-square-root experiment:** implemented and validated with a Newton refinement. The [rsqrt benchmark](results/rsqrt-benchmark-2026-12-25.md) compares original, raw and refined naive and tiled variants. Raw rsqrt fails the default five-step tolerance, while refined rsqrt passes the tested cases.
-
-The [refined-kernel Nsight Compute profiles](results/rsqrt-nsight-compute-2026-12-26.md) show 25–31% lower profiled duration and a more balanced compute/memory workload in the refined naive kernel.
-
-**Refined naive memory-layout experiment:** both float4 and scalar SoA pass CPU-reference validation. The [layout benchmark](results/refined-layout-benchmark-2026-12-26.md) compares all eight GPU variants, with SoA leading at 1K–16K and float4 leading at 32K among validated implementations.
-
-The [layout profiling comparison](results/refined-layout-nsight-compute-2026-12-27.md) documents the reduction in excessive global sectors, changes in instruction counts and occupancy, and the motivation for block-size tuning.
-
-**Block-size tuning:** all three refined naive layouts pass validation at 64, 128, 256 and 512 threads per block. The [block-size benchmark](results/block-size-benchmark-2026-12-27.md) records two 24-sample sweeps. The float4 configuration with 512 threads has the lowest median at both 16K and 32K.
-
-The [block-size profiles](results/block-size-nsight-compute-2026-12-27.md) show higher achieved occupancy and scheduler readiness at 512 threads, with unchanged instruction counts and lower elapsed cycles.
-
-**Loop-unrolling experiment:** explicit float4 factors 2, 4 and 8 pass CPU-reference validation. The [unrolling benchmark](results/unroll-benchmark-2026-12-27.md) compares all eleven kernels and includes embedded disassembly evidence. Automatic unrolling already uses a factor of four, and explicit factor 8 does not establish a meaningful large-count speedup.
-
-The [32K unrolling profiles](results/unroll-nsight-compute-2026-12-27.md) confirm equivalent factor-four code, reduced branch count at factor eight, and unchanged runtime register allocation for those two factors.
-
-**Independent-accumulator ILP experiment:** two, four and eight accumulator variants have been implemented and benchmarked. The [ILP report](results/ilp-benchmark-2026-12-27.md) records the FP32-reference failures, independent FP64-reference diagnostics, and the repeatable 16K ILP8 timing improvement. Strict large-count three-step accuracy remains unresolved for all FP32 variants tested against the FP64 reference.
-
-The [ILP profiles](results/ilp-nsight-compute-2026-12-27.md) show that ILP4 and ILP8 increase register use and reduce theoretical occupancy at 32K with 512 threads per block.
-
-```powershell
-.\build\cmake-release\nbody.exe --validate-ilp-precision 32768 1 512 0.001
-.\build\cmake-release\nbody.exe --compare-ilp 3 28 512
-```
-
-```powershell
-.\build\cmake-release\nbody.exe --compare-unroll 3 22 512
-```
-
-```powershell
-.\build\cmake-release\nbody.exe --tune-blocks 3 24
-```
-
-```powershell
-.\build\cmake-release\nbody.exe --validate-float4-refined
-.\build\cmake-release\nbody.exe --validate-soa-refined
-.\build\cmake-release\nbody.exe --compare-layouts 3 21 256
-```
-
-```powershell
-.\build\cmake-release\nbody.exe --gpu-rsqrt-refined 16384 3 256
-.\build\cmake-release\nbody.exe --tiled-rsqrt-refined 16384 3 256
-.\build\cmake-release\nbody.exe --validate-rsqrt-refined
-.\build\cmake-release\nbody.exe --validate-tiled-rsqrt-refined
-.\build\cmake-release\nbody.exe --compare-rsqrt 3 21 256
-```
-
-## Prerequisites
-
-- NVIDIA GPU and driver
-- CUDA Toolkit 12.x (or a compatible version)
-- CMake 3.24+
-- A C++17-capable compiler
-
-## Build and run
-
-```powershell
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-.\build\Release\nbody.exe 1024 10
-```
-
-On single-configuration generators, the executable is normally at `build/nbody` instead.
-
-Arguments are the particle count and number of simulation steps. This first version deliberately runs on the CPU; a CUDA implementation will be added only after the reference and its tests are established.
-
-For the CPU scaling baseline, run the project’s target particle counts. One step is the default because CPU all-pairs work grows quadratically; increase it only when the timings are too short to measure reliably.
-
-```powershell
-.\build\Release\nbody.exe --benchmark 1 3
-ctest --test-dir build -C Release --output-on-failure
-```
-
-Each run reports elapsed time, time per step, effective pair-interactions per second, and a checksum. `validation=PASS` means all final positions and velocities are finite; the checksum makes it easy to detect unexpected numerical changes between later GPU validation runs.
-
-## Naive GPU implementation and validation
-
-The naive GPU kernel maps one particle to one CUDA thread. Each thread reads every particle from global memory, calculates its acceleration, and writes the updated particle to a separate device buffer. This is deliberately the baseline CUDA design that the shared-memory-tiled kernel will improve.
-
-```powershell
-.\build\Release\nbody.exe --gpu 4096 10 256
-.\build\Release\nbody.exe --validate 256 5 256 1e-3
-```
-
-GPU timing measures kernels only; it excludes host-device copies. Validation calculates the same number of CPU and GPU steps from identical initial particles and reports the largest component-wise position and velocity errors. A failed validation command exits non-zero.
-
-## Comparison benchmark
-
-Run CPU, naive GPU, and tiled GPU for 1K, 4K, 16K, and 32K particles with identical step counts. Each implementation is warmed once; reported values are medians of the timed repetitions. GPU values use CUDA-event kernel time only, while CPU values time the complete CPU timestep loop.
-
-```powershell
-.\build\Release\nbody.exe --compare 1 5 256
-```
-
-The output is CSV-shaped so it can be redirected to a dated file under `results/`. Record the GPU model, driver, CUDA version, clocks, and temperature alongside any committed measurement.
-
-For a higher-repetition GPU-only check at 16K and 32K, without rerunning the CPU baseline:
-
-```powershell
-.\build\Release\nbody.exe --compare-gpu 3 21 256
-```
-
-This output includes minimum, median, and maximum kernel times, so clock or scheduling instability is visible.
-
-## Shared-memory tiled GPU implementation
-
-The tiled kernel cooperatively loads one block of source particles into shared memory, synchronizes the block, and reuses that tile for every thread's force calculation before loading the next tile. It retains the separate input/output buffers used by the naive kernel.
-
-```powershell
-.\build\Release\nbody.exe --tiled 4096 10 256
-.\build\Release\nbody.exe --validate-tiled 256 5 256 1e-3
-```
-
-## Methodology
-
-- Keep a CPU reference for every GPU kernel.
-- State numerical tolerances before comparing results.
-- Use warm-up runs and median CUDA-event timings for GPU benchmarks.
-- Record GPU model, driver, CUDA version, clocks, and temperature with results.
-- Pair every performance claim with profiler evidence.
-
-## Simulation images
-
-The `--visualize` command advances the refined naive float4 simulation and exports
-768×768 BMP snapshots of the particles projected onto the x-y plane. The first
-frame captures the initial state, intermediate frames use the chosen step
-interval, and the final frame always captures the requested final step.
+The project explores how arithmetic instructions, memory layout, launch
+configuration, loop unrolling, and instruction-level parallelism affect GPU
+performance on an NVIDIA GeForce RTX 3050 Laptop GPU.
 
 ![Animated 1024-particle N-body simulation](results/nbody-simulation-60fps.gif)
 
-The animation includes all 1001 frames of the default simulation. Its GIF timing
-approximates 60 FPS with a 16.68-second encoded loop. Actual playback timing
-depends on the browser.
+*1,024 particles, 4,000 simulation steps, and 1,001 frames. The GIF approximates
+60 FPS with a 16.68-second encoded loop. Browser playback speed may vary.*
+
+## Results at a glance
+
+- **1.74× GPU speedup** for refined float4 versus the original naive kernel at
+  32,768 particles, across two matched benchmark sweeps.
+- **9.00 ms** profiled duration for one refined float4 timestep at 32,768
+  particles and 512 threads per block.
+- **0.44% maximum absolute energy drift across nine sampled snapshots** at a
+  visualization timestep of 0.0001 over a physical duration of 0.4.
+
+### GPU benchmark
+
+Recorded on the RTX 3050 Laptop GPU using CUDA 13.5.37, driver 621.47,
+and a Release build. Both sweeps measured 28 samples per variant after warm-up,
+with three simulation steps and 512 threads per block. The values are CUDA-event
+kernel medians in milliseconds and exclude allocation and host-device transfers.
+
+| Kernel | 16K (sweep 1 / 2) | 32K (sweep 1 / 2) |
+|---|---:|---:|
+| Original naive | 9.810 / 9.869 | 45.420 / 45.698 |
+| Original tiled | 10.668 / 10.657 | 42.607 / 42.672 |
+| Refined naive AoS | 7.309 / 7.744 | 29.850 / 29.771 |
+| Refined float4 | 6.272 / 6.278 | **26.023 / 26.266** |
+| Refined SoA | 6.560 / 6.567 | 28.235 / 28.124 |
+| Float4 unroll 8 | 6.253 / 6.234 | 26.139 / 26.088 |
+| Float4 ILP8 | **5.691 / 5.715** | 26.539 / 26.469 |
+
+The refined float4 kernel with 512 threads per block is the preferred 32K
+configuration. ILP8 achieved approximately 1.10× speedup at 16K, but its
+longer-trajectory numerical accuracy remains unresolved. See the
+[full benchmark and precision diagnostics](results/ilp-benchmark-2026-12-27.md).
+
+## Implementation and experiments
+
+Each timestep evaluates softened Newtonian gravitational acceleration from all
+other particles, with unit masses and gravitational constant G = 1. The
+all-pairs algorithm has O(N²) work per step. The simulator uses semi-implicit
+Euler integration and separate current/next device buffers so every GPU thread
+reads positions from the same simulation state.
+
+| Experiment | Outcome | Evidence |
+|---|---|---|
+| CPU reference and naive CUDA | Implemented and validated one thread per target particle | [Baseline](results/benchmark-2026-12-21.md) |
+| Shared-memory tiling | Modest 1.05–1.08× speedup in the repeated original-kernel large-count benchmarks. Cache reuse and tile-management overhead limited the gain | [Benchmark](results/benchmark-2026-12-21.md), [profile](results/nsight-compute-2026-12-25.md) |
+| Refined reciprocal square root | Newton refinement retained the tested numerical tolerance. Profiled naive duration fell by 28–31% | [Benchmark](results/rsqrt-benchmark-2026-12-25.md), [profile](results/rsqrt-nsight-compute-2026-12-26.md) |
+| AoS, float4, scalar SoA | At 32K, float4 reduced excessive theoretical global sectors from 44% to approximately 0% and reduced instruction count | [Benchmark](results/refined-layout-benchmark-2026-12-26.md), [profile](results/refined-layout-nsight-compute-2026-12-27.md) |
+| Block-size tuning | Tested 64, 128, 256 and 512 threads. Float4 with 512 threads led at 16K and 32K | [Benchmark](results/block-size-benchmark-2026-12-27.md), [profile](results/block-size-nsight-compute-2026-12-27.md) |
+| Explicit loop unrolling | Factors 2, 4 and 8 evaluated. The compiler already unrolled the baseline by four. Factor 8 halved branch instructions with no meaningful repeated 32K timing gain | [Benchmark](results/unroll-benchmark-2026-12-27.md), [profile](results/unroll-nsight-compute-2026-12-27.md) |
+| Independent accumulators (ILP) | Factors 2, 4 and 8 evaluated. ILP4 and ILP8 used 48 and 56 registers per thread and reduced theoretical occupancy to 66.67% at 32K | [Benchmark](results/ilp-benchmark-2026-12-27.md), [profile](results/ilp-nsight-compute-2026-12-27.md) |
+| Energy tracking and visualization | Reduced numerical energy drift through timestep refinement and generated continuous playback | [Energy study](results/visualization-energy-2026-12-27.md) |
+
+The measurements demonstrate the trade-offs between instruction count, register
+pressure, occupancy, scheduler readiness and cache traffic. The refined
+float4 kernel's 32K profile shows 82.75% SM throughput and 0.13% DRAM
+throughput, indicating that on-chip execution is the major performance concern
+for the tested workload.
+
+## Build and run
+
+Prerequisites are an NVIDIA GPU and compatible driver, CUDA Toolkit, CMake
+3.24 or newer, and a C++17-capable compiler. NVIDIA Nsight Compute is required
+for the profiling commands.
+
+From a Visual Studio Developer PowerShell on Windows, run:
+
+```powershell
+cmake -S . -B build/cmake-release -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cmake-release
+ctest --test-dir build/cmake-release --output-on-failure
+
+.\build\cmake-release\nbody.exe 1024 10
+.\build\cmake-release\nbody.exe --gpu 4096 10 256
+.\build\cmake-release\nbody.exe --tiled 4096 10 256
+.\build\cmake-release\nbody.exe --float4-refined 32768 3 512
+```
+
+The GPU commands take particle count, step count and threads per block. GPU
+validation compares component-wise position and velocity errors against a CPU
+reference from identical initial conditions and returns a nonzero exit code
+when the tolerance is exceeded.
+
+```powershell
+.\build\cmake-release\nbody.exe --validate 256 5 256 0.001
+.\build\cmake-release\nbody.exe --validate-tiled 256 5 256 0.001
+.\build\cmake-release\nbody.exe --validate-float4-refined 256 5 512 0.001
+.\build\cmake-release\nbody.exe --validate-ilp-precision 32768 1 512 0.001
+```
+
+The independent FP64 diagnostic exposes strict large-count absolute-error
+failures across FP32 variants, particularly over multiple steps. These
+limitations and the changed floating-point summation order of the ILP kernels
+are documented in the benchmark report.
+
+### Reproduce benchmarks and profiling
+
+```powershell
+.\build\cmake-release\nbody.exe --benchmark 1 3
+.\build\cmake-release\nbody.exe --compare 1 5 256
+.\build\cmake-release\nbody.exe --compare-gpu 3 21 256
+.\build\cmake-release\nbody.exe --compare-rsqrt 3 21 256
+.\build\cmake-release\nbody.exe --compare-layouts 3 21 256
+.\build\cmake-release\nbody.exe --tune-blocks 3 24
+.\build\cmake-release\nbody.exe --compare-unroll 3 22 512
+.\build\cmake-release\nbody.exe --compare-ilp 3 28 512
+```
+
+Profile the preferred 32K configuration with NVIDIA Nsight Compute:
+
+```powershell
+ncu --set full --launch-count 1 --export build/float4-32k-512 .\build\cmake-release\nbody.exe --float4-refined 32768 3 512
+```
+
+The results reports record the measurement conditions, profiler metrics and
+experiment-specific reproduction commands.
+
+## Simulation images
+
+Generate the default animation with an empty output directory:
 
 ```powershell
 .\build\cmake-release\nbody.exe --visualize 1024 4000 4 512 results/generated/nbody-animation 2 0.0001
-```
-
-Arguments are particle count, timestep count, frame interval, block size,
-output directory, view half-extent and timestep (default `0.0001`). The default
-run uses 1024 particles, 4000 steps, and a frame every 4 steps, covering a
-physical duration of 0.4 across 1001 frames. The projection has fixed bounds of
-`[-half_extent, +half_extent]` along both axes. Increasing the extent captures
-particles that move further from the origin. Each output line reports the number
-of particles inside the viewport. Use an empty output directory for each run.
-
-Open `animation.html` in the output directory to play the simulation on a loop,
-pause, seek through frames, restart, or adjust playback speed. The player defaults
-to 60 FPS, so the default animation lasts approximately 16.7 seconds per loop.
-
-```powershell
 Start-Process results/generated/nbody-animation/animation.html
 ```
 
-Keep the player and its BMP files together. A default run generates about 1.65
-GiB of uncompressed BMP frames. Increase the frame interval to reduce the output
-size and the number of energy samples.
+The arguments following `--visualize` are particle count, step count, frame
+interval, block size, output directory, view half-extent and timestep. The
+default run saves one frame every four simulation steps, including the initial
+and final states.
 
-Each run writes `energy.csv` with physical time, total kinetic and softened
-gravitational potential energy, their sum, and the signed relative change in
-total energy from the initial state. Energy is calculated in double precision
-at each saved frame, with each particle pair counted once. Relative drift is
-left blank if initial total energy is zero. To compare with the benchmark
-timestep of `0.01` over the same physical duration, run:
+The HTML player supports looping, pause, restart, timeline scrubbing and
+adjustable playback speed. Its default is 60 FPS. Keep the player and its BMP
+files together. A default run produces about 1.65 GiB of uncompressed
+768 × 768 BMP frames, projected onto the x-y plane within fixed bounds of
+−2 to +2 by default.
 
-```powershell
-.\build\cmake-release\nbody.exe --visualize 1024 40 5 512 results/generated/nbody-dt-0p01 2 0.01
-```
+### Numerical stability
 
-Frames use the same refined force law and integration scheme as the benchmark
-kernels, which retain their `0.01` timestep. The renderer transfers the particle
-state between intervals and writes the images on the CPU. The sequence is
-intended for visualization.
+The original visualization dispersed rapidly after gravitational collapse.
+The energy study used the same initial particles and physical duration of
+0.4 for all three timesteps.
 
-The [timestep experiment](results/visualization-energy-2026-12-27.md) compares
-energy drift and particle dispersion at `0.01`, `0.001` and `0.0001`, and explains
-the choice of visualization default.
-The earlier [FP64 diagnostic](results/ilp-benchmark-2026-12-27.md) documents
-limitations of strict long-trajectory numerical agreement.
+| Timestep | Total energy drift at time 0.10 | Final drift at time 0.40 |
+|---:|---:|---:|
+| 0.01 | +102.32% | +95.99% |
+| 0.001 | +22.87% | +57.33% |
+| 0.0001 | +0.44% | −0.000395% |
 
-## Planned layout
+The smaller timestep substantially reduced energy error and preserved a dense
+gravitational core. The visualization defaults to 0.0001, while the established
+performance benchmarks use 0.01 for reproducibility.
+
+Each run writes `energy.csv` containing physical time, total kinetic energy,
+softened gravitational potential energy, total energy, signed energy change
+and visible particle count. Energy is evaluated in double precision with each
+particle pair counted once. See the [energy conservation study](results/visualization-energy-2026-12-27.md)
+and [matched-time visual comparison](results/visualization-timestep-comparison.png).
+
+## Repository structure
 
 ```text
-src/       CLI, CPU reference, benchmarks, and future CUDA kernels
-include/   shared particle and simulation interfaces
-tests/     correctness tests
-results/   versioned benchmark summaries (not profiler captures)
-docs/      optimisation notes and figures
+include/nbody/    Public interfaces, particle types and physics constants
+src/              CPU reference, CUDA kernels, benchmarks, validation and renderer
+results/          Recorded benchmark and profiling reports, figures and animation
+CMakeLists.txt    Build configuration and CTest smoke tests
 ```
+
+Generated simulation data and raw profiler reports are ignored by Git.
 
 ## Licence
 
-MIT
+[MIT](LICENSE)
