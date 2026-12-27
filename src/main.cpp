@@ -116,6 +116,16 @@ int main(int argc, char* argv[]) {
             nbody::run_block_size_benchmark(std::cout, steps, repetitions);
             return EXIT_SUCCESS;
         }
+        if (argc > 1 && std::string(argv[1]) == "--compare-unroll") {
+            const std::size_t steps = argc > 2 ? parse_positive_size(argv[2], "step count") : 3;
+            const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 22;
+            const unsigned int block = argc > 4 ? parse_block_size(argv[4]) : 512U;
+            if (argc > 5) {
+                throw std::invalid_argument("too many unroll benchmark arguments");
+            }
+            nbody::run_unroll_benchmark(std::cout, steps, repetitions, block);
+            return EXIT_SUCCESS;
+        }
 
         if (argc > 1 && (std::string(argv[1]) == "--compare-gpu" ||
                          std::string(argv[1]) == "--compare-rsqrt" ||
@@ -162,6 +172,26 @@ int main(int argc, char* argv[]) {
             return run_gpu_command(argc, argv, nbody::run_soa_refined_gpu, "Naive SoA refined GPU");
         }
 
+        struct UnrollVariant {
+            const char* name;
+            nbody::GpuRunner runner;
+        };
+        constexpr UnrollVariant unroll_variants[]{
+            {"float4-unroll2", nbody::run_float4_unroll2_gpu},
+            {"float4-unroll4", nbody::run_float4_unroll4_gpu},
+            {"float4-unroll8", nbody::run_float4_unroll8_gpu}};
+        if (argc > 1) {
+            const std::string command = argv[1];
+            for (const auto& variant : unroll_variants) {
+                if (command == std::string("--") + variant.name) {
+                    return run_gpu_command(argc, argv, variant.runner, variant.name);
+                }
+                if (command == std::string("--validate-") + variant.name) {
+                    return run_validation_command(argc, argv, variant.runner, variant.name);
+                }
+            }
+        }
+
         if (argc > 1 && std::string(argv[1]) == "--validate") {
             return run_validation_command(argc, argv, nbody::run_naive_gpu, "GPU validation");
         }
@@ -206,6 +236,9 @@ int main(int argc, char* argv[]) {
                   << "       nbody --compare-rsqrt [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-layouts [step_count] [repetitions] [block_size]\n"
                   << "       nbody --tune-blocks [step_count] [repetitions]\n"
+                  << "       nbody --compare-unroll [step_count] [repetitions] [block_size]\n"
+                  << "       nbody --float4-unroll2|--float4-unroll4|--float4-unroll8 [particle_count] [step_count] [block_size]\n"
+                  << "       nbody --validate-float4-unroll2|--validate-float4-unroll4|--validate-float4-unroll8 [particle_count] [step_count] [block_size] [tolerance]\n"
                   << "       nbody --gpu [particle_count] [step_count] [block_size]\n"
                   << "       nbody --tiled [particle_count] [step_count] [block_size]\n"
                   << "       nbody --validate [particle_count] [step_count] [block_size] [tolerance]\n"

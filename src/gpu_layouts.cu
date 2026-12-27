@@ -123,7 +123,47 @@ __global__ void advance_naive_layout_refined_kernel(const typename Layout::Stora
     Layout::store(next, i, stride, particle);
 }
 
-template<class Layout>
+// Keep the automatic-unroll baseline above intact for a controlled comparison.
+// The explicit variants retain one accumulator per coordinate and the same j order.
+template<int Unroll>
+__global__ void advance_float4_unrolled_kernel(const float4* current, float4* next,
+                                               std::size_t count, std::size_t stride) {
+    const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) {
+        return;
+    }
+
+    Particle particle = Float4Layout::load(current, i, stride);
+    float ax = 0.0F;
+    float ay = 0.0F;
+    float az = 0.0F;
+    #pragma unroll Unroll
+    for (std::size_t j = 0; j < count; ++j) {
+        if (i == j) {
+            continue;
+        }
+        const float3 source = Float4Layout::position(current, j, stride);
+        const float dx = source.x - particle.x;
+        const float dy = source.y - particle.y;
+        const float dz = source.z - particle.z;
+        const float distance_squared = dx * dx + dy * dy + dz * dz + physics::kSoftening;
+        const float inverse_distance = inverse_distance_for<InverseDistance::refined>(distance_squared);
+        const float inverse_distance_cubed = inverse_distance * inverse_distance * inverse_distance;
+        ax += dx * inverse_distance_cubed;
+        ay += dy * inverse_distance_cubed;
+        az += dz * inverse_distance_cubed;
+    }
+
+    particle.vx += physics::kTimeStep * ax;
+    particle.vy += physics::kTimeStep * ay;
+    particle.vz += physics::kTimeStep * az;
+    particle.x += physics::kTimeStep * particle.vx;
+    particle.y += physics::kTimeStep * particle.vy;
+    particle.z += physics::kTimeStep * particle.vz;
+    Float4Layout::store(next, i, stride, particle);
+}
+
+template<class Layout, int Unroll = 0>
 GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
     using T = typename Layout::Storage;
     if (initial.empty() || steps == 0 || block == 0) {
@@ -161,8 +201,13 @@ GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps,
     Event start, stop;
     check(cudaEventRecord(start.value), "start event");
     for (std::size_t step = 0; step < steps; ++step) {
-        advance_naive_layout_refined_kernel<Layout><<<static_cast<unsigned int>(grid), block>>>(
-            current, next, count, stride);
+        if constexpr (Unroll == 0) {
+            advance_naive_layout_refined_kernel<Layout><<<static_cast<unsigned int>(grid), block>>>(
+                current, next, count, stride);
+        } else {
+            advance_float4_unrolled_kernel<Unroll><<<static_cast<unsigned int>(grid), block>>>(
+                current, next, count, stride);
+        }
         check(cudaGetLastError(), "launch layout kernel");
         std::swap(current, next);
     }
@@ -186,6 +231,18 @@ GpuRunResult run_float4_refined_gpu(const std::vector<Particle>& initial, std::s
 
 GpuRunResult run_soa_refined_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
     return run_layout<SoALayout>(initial, steps, block);
+}
+
+GpuRunResult run_float4_unroll2_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+    return run_layout<Float4Layout, 2>(initial, steps, block);
+}
+
+GpuRunResult run_float4_unroll4_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+    return run_layout<Float4Layout, 4>(initial, steps, block);
+}
+
+GpuRunResult run_float4_unroll8_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+    return run_layout<Float4Layout, 8>(initial, steps, block);
 }
 
 }  // namespace nbody

@@ -30,6 +30,14 @@ The [layout profiling comparison](results/refined-layout-nsight-compute-2026-12-
 
 The [block-size profiles](results/block-size-nsight-compute-2026-12-27.md) show higher achieved occupancy and scheduler readiness at 512 threads, with unchanged instruction counts and lower elapsed cycles.
 
+**Loop-unrolling experiment:** explicit float4 factors 2, 4 and 8 pass CPU-reference validation. The [unrolling benchmark](results/unroll-benchmark-2026-12-27.md) compares all eleven kernels and includes embedded disassembly evidence. Automatic unrolling already uses a factor of four, and explicit factor 8 does not establish a meaningful large-count speedup.
+
+The [32K unrolling profiles](results/unroll-nsight-compute-2026-12-27.md) confirm equivalent factor-four code, reduced branch count at factor eight, and unchanged runtime register allocation for those two factors.
+
+```powershell
+.\build\cmake-release\nbody.exe --compare-unroll 3 22 512
+```
+
 ```powershell
 .\build\cmake-release\nbody.exe --tune-blocks 3 24
 ```

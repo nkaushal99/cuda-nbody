@@ -154,11 +154,12 @@ void run_interleaved_benchmark(std::ostream& output, std::size_t steps,
                                std::size_t repetitions, unsigned int block_size,
                                const std::array<GpuRunner, VariantCount>& runners,
                                const std::array<const char*, VariantCount>& names,
-                               bool report_refined_speedup) {
+                               bool report_refined_speedup, bool report_float4_speedup = false) {
     constexpr std::size_t counts[]{1024, 4096, 16384, 32768};
     if (repetitions == 0) throw std::invalid_argument("repetitions must be positive");
     output << "particles,steps,block,kernel,min_ms,median_ms,max_ms,speedup_vs_naive,speedup_vs_tiled";
     if (report_refined_speedup) output << ",speedup_vs_naive_refined";
+    if (report_float4_speedup) output << ",speedup_vs_float4_refined";
     output << '\n';
     output << std::fixed << std::setprecision(3);
     for (auto count : counts) {
@@ -189,6 +190,7 @@ void run_interleaved_benchmark(std::ostream& output, std::size_t steps,
                    << samples[i].front() << ',' << medians[i] << ',' << samples[i].back() << ','
                    << medians[0] / medians[i] << ',' << medians[1] / medians[i];
             if (report_refined_speedup) output << ',' << medians[4] / medians[i];
+            if (report_float4_speedup) output << ',' << medians[6] / medians[i];
             output << '\n';
         }
     }
@@ -215,6 +217,18 @@ void run_refined_layout_benchmark(std::ostream& output, std::size_t steps,
         "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined",
         "float4_refined", "soa_refined"};
     run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, true);
+}
+
+void run_unroll_benchmark(std::ostream& output, std::size_t steps,
+                          std::size_t repetitions, unsigned int block_size) {
+    constexpr std::array<GpuRunner, 11> runners{
+        run_naive_gpu, run_tiled_gpu, run_naive_rsqrt_gpu, run_tiled_rsqrt_gpu,
+        run_naive_refined_gpu, run_tiled_refined_gpu, run_float4_refined_gpu, run_soa_refined_gpu,
+        run_float4_unroll2_gpu, run_float4_unroll4_gpu, run_float4_unroll8_gpu};
+    constexpr std::array<const char*, 11> names{
+        "naive", "tiled", "naive_rsqrt", "tiled_rsqrt", "naive_refined", "tiled_refined",
+        "float4_refined", "soa_refined", "float4_unroll2", "float4_unroll4", "float4_unroll8"};
+    run_interleaved_benchmark(output, steps, repetitions, block_size, runners, names, true, true);
 }
 
 void run_block_size_benchmark(std::ostream& output, std::size_t steps,
