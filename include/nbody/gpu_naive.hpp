@@ -25,6 +25,8 @@ GpuRunResult run_tiled_refined_gpu(const std::vector<Particle>& initial_particle
                                   unsigned int block_size);
 GpuRunResult run_float4_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
                                    unsigned int block_size);
+GpuRunResult run_float4_refined_gpu_with_timestep(const std::vector<Particle>& initial_particles,
+                                                 std::size_t steps, unsigned int block_size, float timestep);
 GpuRunResult run_soa_refined_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,
                                 unsigned int block_size);
 GpuRunResult run_float4_unroll2_gpu(const std::vector<Particle>& initial_particles, std::size_t steps,

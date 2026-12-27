@@ -139,6 +139,47 @@ The tiled kernel cooperatively loads one block of source particles into shared m
 - Record GPU model, driver, CUDA version, clocks, and temperature with results.
 - Pair every performance claim with profiler evidence.
 
+## Simulation images
+
+The `--visualize` command advances the refined naive float4 simulation and exports
+768×768 BMP snapshots of the particles projected onto the x-y plane. The first
+frame captures the initial state, intermediate frames use the chosen step
+interval, and the final frame always captures the requested final step.
+
+```powershell
+.\build\cmake-release\nbody.exe --visualize 1024 4000 500 512 results/generated/nbody-dt-0p0001 2 0.0001
+```
+
+Arguments are particle count, timestep count, frame interval, block size,
+output directory, view half-extent and timestep (default `0.0001`). The default
+run uses 1024 particles, 4000 steps, and a frame every 500 steps, covering a
+physical duration of 0.4. The projection has fixed bounds of
+`[-half_extent, +half_extent]` along both axes. Increasing the extent captures
+particles that move further from the origin. Each output line reports the number
+of particles inside the viewport. Use an empty output directory for each run.
+
+Each run writes `energy.csv` with physical time, total kinetic and softened
+gravitational potential energy, their sum, and the signed relative change in
+total energy from the initial state. Energy is calculated in double precision
+at each saved frame, with each particle pair counted once. Relative drift is
+left blank if initial total energy is zero. To compare with the benchmark
+timestep of `0.01` over the same physical duration, run:
+
+```powershell
+.\build\cmake-release\nbody.exe --visualize 1024 40 5 512 results/generated/nbody-dt-0p01 2 0.01
+```
+
+Frames use the same refined force law and integration scheme as the benchmark
+kernels, which retain their `0.01` timestep. The renderer transfers the particle
+state between intervals and writes the images on the CPU. The sequence is
+intended for visualization.
+
+The [timestep experiment](results/visualization-energy-2026-12-27.md) compares
+energy drift and particle dispersion at `0.01`, `0.001` and `0.0001`, and explains
+the choice of visualization default.
+The earlier [FP64 diagnostic](results/ilp-benchmark-2026-12-27.md) documents
+limitations of strict long-trajectory numerical agreement.
+
 ## Planned layout
 
 ```text

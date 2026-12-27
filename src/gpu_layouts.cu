@@ -3,6 +3,7 @@
 #include "inverse_distance.cuh"
 
 #include <cuda_runtime.h>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -86,9 +87,9 @@ struct SoALayout {
 };
 
 template<class Layout>
-__global__ void advance_naive_layout_refined_kernel(const typename Layout::Storage* current,
+__device__ __forceinline__ void advance_layout_particle(const typename Layout::Storage* current,
                                                    typename Layout::Storage* next,
-                                                   std::size_t count, std::size_t stride) {
+                                                   std::size_t count, std::size_t stride, float timestep) {
     const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= count) {
         return;
@@ -114,13 +115,25 @@ __global__ void advance_naive_layout_refined_kernel(const typename Layout::Stora
         az += dz * inverse_distance_cubed;
     }
 
-    particle.vx += physics::kTimeStep * ax;
-    particle.vy += physics::kTimeStep * ay;
-    particle.vz += physics::kTimeStep * az;
-    particle.x += physics::kTimeStep * particle.vx;
-    particle.y += physics::kTimeStep * particle.vy;
-    particle.z += physics::kTimeStep * particle.vz;
+    particle.vx += timestep * ax;
+    particle.vy += timestep * ay;
+    particle.vz += timestep * az;
+    particle.x += timestep * particle.vx;
+    particle.y += timestep * particle.vy;
+    particle.z += timestep * particle.vz;
     Layout::store(next, i, stride, particle);
+}
+
+template<class Layout>
+__global__ void advance_naive_layout_refined_kernel(const typename Layout::Storage* current,
+                                                   typename Layout::Storage* next,
+                                                   std::size_t count, std::size_t stride) {
+    advance_layout_particle<Layout>(current, next, count, stride, physics::kTimeStep);
+}
+
+__global__ void advance_float4_visualization_kernel(const float4* current, float4* next,
+                                                    std::size_t count, std::size_t stride, float timestep) {
+    advance_layout_particle<Float4Layout>(current, next, count, stride, timestep);
 }
 
 // Keep the automatic-unroll baseline above intact for a controlled comparison.
@@ -248,8 +261,9 @@ __global__ void advance_float4_ilp_kernel(const float4* current, float4* next,
     Float4Layout::store(next, i, stride, particle);
 }
 
-template<class Layout, int Unroll = 0, bool IndependentAccumulators = false>
-GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
+template<class Layout, int Unroll = 0, bool IndependentAccumulators = false, bool CustomTimeStep = false>
+GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps, unsigned int block,
+                        float timestep = physics::kTimeStep) {
     using T = typename Layout::Storage;
     if (initial.empty() || steps == 0 || block == 0) {
         throw std::invalid_argument("particles, steps and block size must be positive");
@@ -286,7 +300,10 @@ GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps,
     Event start, stop;
     check(cudaEventRecord(start.value), "start event");
     for (std::size_t step = 0; step < steps; ++step) {
-        if constexpr (IndependentAccumulators) {
+        if constexpr (CustomTimeStep) {
+            advance_float4_visualization_kernel<<<static_cast<unsigned int>(grid), block>>>(
+                current, next, count, stride, timestep);
+        } else if constexpr (IndependentAccumulators) {
             advance_float4_ilp_kernel<Unroll><<<static_cast<unsigned int>(grid), block>>>(
                 current, next, count, stride);
         } else if constexpr (Unroll == 0) {
@@ -315,6 +332,17 @@ GpuRunResult run_layout(const std::vector<Particle>& initial, std::size_t steps,
 
 GpuRunResult run_float4_refined_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {
     return run_layout<Float4Layout>(initial, steps, block);
+}
+
+GpuRunResult run_float4_refined_gpu_with_timestep(const std::vector<Particle>& initial, std::size_t steps,
+                                                 unsigned int block, float timestep) {
+    if (!std::isfinite(timestep) || timestep <= 0.0F) {
+        throw std::invalid_argument("timestep must be positive and finite");
+    }
+    if (timestep == physics::kTimeStep) {
+        return run_float4_refined_gpu(initial, steps, block);
+    }
+    return run_layout<Float4Layout, 0, false, true>(initial, steps, block, timestep);
 }
 
 GpuRunResult run_soa_refined_gpu(const std::vector<Particle>& initial, std::size_t steps, unsigned int block) {

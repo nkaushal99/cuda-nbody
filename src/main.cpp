@@ -9,6 +9,7 @@
 #include "nbody/cpu_reference.hpp"
 #include "nbody/gpu_naive.hpp"
 #include "nbody/validation.hpp"
+#include "nbody/visualization.hpp"
 
 namespace {
 
@@ -86,6 +87,20 @@ int run_validation_command(const int argc, char* argv[], nbody::GpuRunner runner
 
 int main(int argc, char* argv[]) {
     try {
+        if (argc > 1 && std::string(argv[1]) == "--visualize") {
+            const std::size_t particles = argc > 2 ? parse_positive_size(argv[2], "particle count") : 1024;
+            const std::size_t steps = argc > 3 ? parse_positive_size(argv[3], "step count") : 4000;
+            const std::size_t interval = argc > 4 ? parse_positive_size(argv[4], "frame interval") : 500;
+            const unsigned int block = argc > 5 ? parse_block_size(argv[5]) : 512U;
+            const char* directory = argc > 6 ? argv[6] : "results/generated/nbody-frames";
+            const float extent = argc > 7 ? parse_positive_float(argv[7], "view half-extent") : 2.0F;
+            const float timestep = argc > 8 ? parse_positive_float(argv[8], "timestep") : 0.0001F;
+            if (argc > 9) {
+                throw std::invalid_argument("too many visualization arguments");
+            }
+            nbody::render_simulation(std::cout, particles, steps, interval, block, directory, extent, timestep);
+            return EXIT_SUCCESS;
+        }
         if (argc > 1 && std::string(argv[1]) == "--benchmark") {
             const std::size_t step_count = argc > 2 ? parse_positive_size(argv[2], "step count") : 1;
             const std::size_t repetitions = argc > 3 ? parse_positive_size(argv[3], "repetitions") : 3;
@@ -254,6 +269,7 @@ int main(int argc, char* argv[]) {
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what()
                   << "\nUsage: nbody [particle_count] [step_count]\n"
+                  << "       nbody --visualize [particle_count] [step_count] [frame_interval] [block_size] [directory] [view_half_extent] [timestep]\n"
                   << "       nbody --benchmark [step_count] [repetitions]\n"
                   << "       nbody --compare [step_count] [repetitions] [block_size]\n"
                   << "       nbody --compare-gpu [step_count] [repetitions] [block_size]\n"

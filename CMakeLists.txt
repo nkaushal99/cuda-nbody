@@ -14,6 +14,7 @@ add_executable(nbody
     src/gpu_naive.cu
     src/gpu_layouts.cu
     src/validation.cpp
+    src/visualization.cpp
 )
 
 target_include_directories(nbody PRIVATE include)
