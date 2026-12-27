@@ -147,16 +147,28 @@ frame captures the initial state, intermediate frames use the chosen step
 interval, and the final frame always captures the requested final step.
 
 ```powershell
-.\build\cmake-release\nbody.exe --visualize 1024 4000 500 512 results/generated/nbody-dt-0p0001 2 0.0001
+.\build\cmake-release\nbody.exe --visualize 1024 4000 4 512 results/generated/nbody-animation 2 0.0001
 ```
 
 Arguments are particle count, timestep count, frame interval, block size,
 output directory, view half-extent and timestep (default `0.0001`). The default
-run uses 1024 particles, 4000 steps, and a frame every 500 steps, covering a
-physical duration of 0.4. The projection has fixed bounds of
+run uses 1024 particles, 4000 steps, and a frame every 4 steps, covering a
+physical duration of 0.4 across 1001 frames. The projection has fixed bounds of
 `[-half_extent, +half_extent]` along both axes. Increasing the extent captures
 particles that move further from the origin. Each output line reports the number
 of particles inside the viewport. Use an empty output directory for each run.
+
+Open `animation.html` in the output directory to play the simulation on a loop,
+pause, seek through frames, restart, or adjust playback speed. The player defaults
+to 60 FPS, so the default animation lasts approximately 16.7 seconds per loop.
+
+```powershell
+Start-Process results/generated/nbody-animation/animation.html
+```
+
+Keep the player and its BMP files together. A default run generates about 1.65
+GiB of uncompressed BMP frames. Increase the frame interval to reduce the output
+size and the number of energy samples.
 
 Each run writes `energy.csv` with physical time, total kinetic and softened
 gravitational potential energy, their sum, and the signed relative change in

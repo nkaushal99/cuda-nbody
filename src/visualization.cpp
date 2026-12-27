@@ -94,6 +94,87 @@ std::filesystem::path frame_path(const std::filesystem::path& directory, std::si
     return directory / name.str();
 }
 
+void write_animation(const std::filesystem::path& directory, std::size_t frames,
+                     std::size_t steps, std::size_t interval, float timestep) {
+    std::ofstream file(directory / "animation.html");
+    file << R"html(<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N-body simulation</title>
+<style>
+  body { margin: 0; background: #151b23; color: #e9eff8; font: 16px system-ui; }
+  main { max-width: 768px; margin: auto; padding: 16px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+  img { display: block; width: 100%; aspect-ratio: 1; background: #000; object-fit: contain; }
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+  button, select { font: inherit; padding: 8px 12px; color: inherit; background: #273548;
+                   border: 1px solid #50647e; border-radius: 6px; }
+  input[type=range] { flex: 1; min-width: 120px; accent-color: #6fb8ff; }
+  output { display: block; font-variant-numeric: tabular-nums; margin-top: 10px; }
+</style>
+<main>
+<h1>N-body simulation</h1>
+<img id="frame" src="frame_0000000000.bmp" alt="Particle positions projected onto the x-y plane">
+<div class="controls">
+  <button id="play" type="button">Pause</button>
+  <button id="restart" type="button">Restart</button>
+  <input id="seek" type="range" min="0" value="0" aria-label="Simulation frame">
+  <label>Speed <select id="speed"><option value="5">5 FPS</option><option value="10">10 FPS</option>
+    <option value="20">20 FPS</option><option value="30">30 FPS</option><option value="60" selected>60 FPS</option></select></label>
+</div>
+<output id="status"></output>
+</main>
+<script>
+)html";
+    file << "const frameCount = " << frames << ";\n"
+         << "const finalStep = " << steps << ";\n"
+         << "const interval = " << interval << ";\n"
+         << "const timestep = " << std::setprecision(17) << static_cast<double>(timestep) << ";\n";
+    file << R"html(const frame = document.getElementById('frame');
+const play = document.getElementById('play');
+const seek = document.getElementById('seek');
+const speed = document.getElementById('speed');
+const status = document.getElementById('status');
+let index = 0;
+let timer = null;
+seek.max = frameCount - 1;
+
+function show(value) {
+  index = value;
+  const step = Math.min(index * interval, finalStep);
+  frame.src = `frame_${String(step).padStart(10, '0')}.bmp`;
+  seek.value = index;
+  status.textContent = `Frame ${index + 1} / ${frameCount} | Step ${step} | Time ${(step * timestep).toFixed(6)}`;
+}
+
+function pause() {
+  clearInterval(timer);
+  timer = null;
+  play.textContent = 'Play';
+}
+
+function start() {
+  pause();
+  play.textContent = 'Pause';
+  timer = setInterval(() => show((index + 1) % frameCount), 1000 / Number(speed.value));
+}
+
+play.onclick = () => timer === null ? start() : pause();
+document.getElementById('restart').onclick = () => show(0);
+seek.oninput = () => { pause(); show(Number(seek.value)); };
+speed.onchange = () => { if (timer !== null) start(); };
+show(0);
+start();
+</script>
+</html>
+)html";
+    file.close();
+    if (!file) {
+        throw std::runtime_error("failed to write animation.html");
+    }
+}
+
 struct Energy {
     double kinetic = 0.0;
     double potential = 0.0;
@@ -179,7 +260,9 @@ void render_simulation(std::ostream& output, std::size_t particle_count,
     if (!trace) {
         throw std::runtime_error("failed to close energy.csv");
     }
+    write_animation(directory, frames, step_count, frame_interval, timestep);
     output << "Wrote " << frames << " frames, completing " << completed << " timesteps.\n";
+    output << "Animation: " << (directory / "animation.html").string() << '\n';
 }
 
 }  // namespace nbody

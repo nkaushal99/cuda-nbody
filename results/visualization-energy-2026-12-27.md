@@ -59,8 +59,10 @@ timestep, which is compatible with gravitational scattering. The projected
 particle counts alone cannot determine which individual particles are unbound.
 
 The visualization default is therefore `0.0001` for this initial configuration,
-with 4000 steps and frames every 500 steps. This provides substantially better
-energy conservation over the tested duration. Different particle counts,
+with 4000 steps. The experiment sampled frames every 500 steps. The animation
+default now samples every 4 steps, producing 1001 frames at 60 FPS over the same
+physical duration. This timestep provides substantially better energy
+conservation over the tested duration. Different particle counts,
 initial conditions and longer trajectories may require further timestep
 refinement. The benchmark kernels retain their existing `0.01` timestep.
 
